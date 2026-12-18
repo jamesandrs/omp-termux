@@ -1,0 +1,23 @@
+diff --git a/packages/coding-agent/scripts/compile-binary.ts b/packages/coding-agent/scripts/compile-binary.ts
+index 85f5ce2..8ddba18 100644
+--- a/packages/coding-agent/scripts/compile-binary.ts
++++ b/packages/coding-agent/scripts/compile-binary.ts
+@@ -94,11 +94,13 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
+ 				// Bun's process-wide fetch User-Agent default. Any explicit
+ 				// provider fingerprint (Anthropic/Codex OAuth) still wins.
+ 				execArgv: [`--user-agent=${USER_AGENT}`],
+-				...(options.executablePath
+-					? { executablePath: options.executablePath }
+-					: options.target
+-						? { target: options.target }
+-						: {}),
++				// omp-termux: executablePath (Android Bun template) and target
++				// must compose: target drives the process.platform/arch
++				// defines baked into the bundle; without it they default to
++				// the build host (linux-x64) and the natives loader looks
++				// for the wrong addon tag on device.
++				...(options.executablePath ? { executablePath: options.executablePath } : {}),
++				...(options.target ? { target: options.target } : {}),
+ 				outfile: options.outfile,
+ 				autoloadBunfig: false,
+ 				autoloadDotenv: false,

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: oh-my-pi upstream
+    url: https://github.com/can1357/oh-my-pi/issues
+    about: Bugs in omp itself (not Termux-specific) belong upstream.

@@ -4,22 +4,22 @@ SHELL := /bin/bash
 .PHONY: build package test fetch patch natives clean
 
 build: ## fetch + patch + natives + compile + verify
-	./scripts/build.sh
+	bash ./scripts/build.sh
 
 package: ## .deb + tarball + SHA256SUMS under dist/
-	./scripts/package.sh
+	bash ./scripts/package.sh
 
 fetch: ## clone pinned oh-my-pi tree
-	./scripts/fetch-upstream.sh
+	bash ./scripts/fetch-upstream.sh
 
 patch: fetch ## apply Termux patch series (fail loud on drift)
-	./scripts/apply-patches.sh
+	bash ./scripts/apply-patches.sh
 
 natives: patch ## cross-compile pi_natives for aarch64-linux-android
-	./scripts/build-natives.sh
+	bash ./scripts/build-natives.sh
 
 test: ## shell unit tests (no upstream tree needed)
-	./tests/run.sh
+	bash ./tests/run.sh
 
 clean: ## remove build/ and dist/ (keeps nothing generated)
 	rm -rf build dist

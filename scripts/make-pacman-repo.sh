@@ -1,49 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# make-pacman-repo.sh <dist-dir> <output-dir>
+# make-pacman-repo.sh <dist-dir> [output-dir]
 #
-# Build (or update) the omp-termux termux-pacman repository under
-# <output-dir>/pacman/aarch64/, for static hosting on the same GitHub
-# Pages site as the APT repo:
+# Generate the termux-pacman sync databases for the .pkg.tar.xz in
+# <dist-dir>, written into <output-dir> (default: <dist-dir> itself):
 #
-#   pacman/aarch64/omp-<ver>-<rel>-aarch64.pkg.tar.xz   (accumulates)
-#   pacman/aarch64/omp-termux.db.tar.gz   sync db (desc entries)
-#   pacman/aarch64/omp-termux.db          copy (pacman tries both)
-#   pacman/aarch64/omp-termux.files.tar.gz / .files
+#   omp-termux.db.tar.gz    sync db (desc entries)
+#   omp-termux.db           copy (pacman tries both names)
+#   omp-termux.files.tar.gz / .files
 #
-# Clients (install.sh writes this into $PREFIX/etc/pacman.conf):
+# Index files only — no package copying. The databases ship as GitHub
+# Release assets next to the package (the package exceeds GitHub's
+# 100 MB git file limit, so no gh-pages hosting), and clients use the
+# always-newest release as the server (install.sh writes this into
+# $PREFIX/etc/pacman.conf):
+#
 #   [omp-termux]
 #   SigLevel = Optional TrustAll
-#   Server = https://jamesandrs.github.io/omp-termux/pacman/$arch
+#   Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
+#
+# pacman fetches $Server/omp-termux.db and the desc %FILENAME% is the
+# bare package basename, resolved against the same base — the package
+# asset of the same (latest) release.
 #
 # Unsigned repo: SigLevel TrustAll, integrity from HTTPS plus the
 # SHA256 in each desc entry, which pacman verifies on download.
 source "$(dirname "$0")/lib/common.sh"
 
 dist_dir="${1:-}"
-out_dir="${2:-}"
-[[ -n "$dist_dir" && -n "$out_dir" ]] || die "usage: make-pacman-repo.sh <dist-dir> <output-dir>"
+out_dir="${2:-$dist_dir}"
+[[ -n "$dist_dir" ]] || die "usage: make-pacman-repo.sh <dist-dir> [output-dir]"
 [[ -d "$dist_dir" ]] || die "dist dir not found: $dist_dir"
 require_cmd tar
 require_cmd xz
-
-repo_dir="$out_dir/pacman/aarch64"
-mkdir -p "$repo_dir"
+mkdir -p "$out_dir"
 
 shopt -s nullglob
-new_pkgs=("$dist_dir"/*.pkg.tar.xz)
-[[ ${#new_pkgs[@]} -ge 1 ]] || die "no .pkg.tar.xz files in $dist_dir"
-for pkg in "${new_pkgs[@]}"; do
-  xz -t "$pkg" || die "invalid pacman package (xz -t failed): $pkg"
-  tar -tJf "$pkg" | grep -qx '.PKGINFO' \
-    || die "invalid pacman package (no .PKGINFO): $pkg"
-  cp -f "$pkg" "$repo_dir/"
-  log "pacman repo: $(basename "$pkg")"
-done
-
-pool_pkgs=("$repo_dir"/*.pkg.tar.xz)
-[[ ${#pool_pkgs[@]} -ge 1 ]] || die "pacman repo is empty: $repo_dir"
-IFS=$'\n' pool_pkgs=($(printf '%s\n' "${pool_pkgs[@]}" | sort -V))
+pkgs=("$dist_dir"/*.pkg.tar.xz)
+[[ ${#pkgs[@]} -ge 1 ]] || die "no .pkg.tar.xz files in $dist_dir"
+IFS=$'\n' pkgs=($(printf '%s\n' "${pkgs[@]}" | sort -V))
 unset IFS
 
 # Field from .PKGINFO: pkginfo_field <pkginfo-text> <key>
@@ -54,7 +49,10 @@ pkginfo_field() {
 db_stage="$(mktemp -d)"
 trap 'rm -rf "$db_stage"' EXIT
 mkdir -p "$db_stage/db" "$db_stage/files"
-for pkg in "${pool_pkgs[@]}"; do
+for pkg in "${pkgs[@]}"; do
+  xz -t "$pkg" || die "invalid pacman package (xz -t failed): $pkg"
+  tar -tJf "$pkg" | grep -qx '.PKGINFO' \
+    || die "invalid pacman package (no .PKGINFO): $pkg"
   pkginfo="$(tar -xJOf "$pkg" .PKGINFO)" \
     || die "cannot read .PKGINFO from $pkg"
   name="$(pkginfo_field "$pkginfo" pkgname)"
@@ -99,13 +97,13 @@ for pkg in "${pool_pkgs[@]}"; do
     tar -tJf "$pkg" | grep -v '^\.' | sort
     printf '\n'
   } >"$fentry/files"
+  log "pacman index: $(basename "$pkg")"
 done
 
 (cd "$db_stage/db" && tar --sort=name --owner=0 --group=0 --numeric-owner \
-  -czf "$repo_dir/omp-termux.db.tar.gz" omp-*)
-cp -f "$repo_dir/omp-termux.db.tar.gz" "$repo_dir/omp-termux.db"
+  -czf "$out_dir/omp-termux.db.tar.gz" omp-*)
+cp -f "$out_dir/omp-termux.db.tar.gz" "$out_dir/omp-termux.db"
 (cd "$db_stage/files" && tar --sort=name --owner=0 --group=0 --numeric-owner \
-  -czf "$repo_dir/omp-termux.files.tar.gz" omp-*)
-cp -f "$repo_dir/omp-termux.files.tar.gz" "$repo_dir/omp-termux.files"
-touch "$out_dir/.nojekyll"
-log "pacman repo ready: $repo_dir (${#pool_pkgs[@]} package(s))"
+  -czf "$out_dir/omp-termux.files.tar.gz" omp-*)
+cp -f "$out_dir/omp-termux.files.tar.gz" "$out_dir/omp-termux.files"
+log "pacman repo indices ready: $out_dir (${#pkgs[@]} package(s))"

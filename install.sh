@@ -4,8 +4,10 @@
 #   curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh
 #
 # Auto-detects the package manager: termux-pacman if pacman is set up,
-# otherwise apt/pkg. Either way exactly one repository is registered
-# (one GitHub Pages site serving both formats), so upgrades are just
+# otherwise apt/pkg. Either way exactly one repository is registered:
+# flat repos served as GitHub Release assets via releases/latest/download
+# (packages exceed GitHub's 100 MB git limit, so no gh-pages hosting),
+# so upgrades are just
 # `pkg upgrade omp` or `pacman -Syu omp`.
 #
 #   --apt      force apt/pkg mode
@@ -14,13 +16,13 @@
 #              release, verify SHA-256, install the file directly
 #
 # Env: OMP_TERMUX_VERSION=<x.y.z>      pin a version
-#      OMP_TERMUX_REPO=<url>           override the repo site base URL
+#      OMP_TERMUX_REPO=<url>           override the repo base URL
 #      OMP_TERMUX_INSTALL_MODE=auto|apt|pacman|direct
 set -eu
 
 REPO="jamesandrs/omp-termux"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-SITE="${OMP_TERMUX_REPO:-https://jamesandrs.github.io/omp-termux}"
+SITE="${OMP_TERMUX_REPO:-https://github.com/jamesandrs/omp-termux/releases/latest/download}"
 MODE="${OMP_TERMUX_INSTALL_MODE:-auto}"
 case "${1:-}" in
   --apt) MODE="apt" ;;
@@ -59,7 +61,7 @@ install_apt() {
   # trusted=yes: the repo is unsigned (no GPG key to manage on-device).
   # Integrity still comes from HTTPS transport plus the per-package
   # MD5/SHA256 hashes in the Packages index, which apt verifies.
-  printf 'deb [trusted=yes arch=aarch64] %s stable main\n' "$SITE" \
+  printf 'deb [trusted=yes arch=aarch64] %s/ ./\n' "$SITE" \
     > "$sources_dir/omp-termux.list"
   printf '==> apt source: %s\n' "$sources_dir/omp-termux.list"
   pkg update
@@ -82,7 +84,7 @@ install_pacman() {
     {
       printf '\n[omp-termux]\n'
       printf 'SigLevel = Optional TrustAll\n'
-      printf 'Server = %s/pacman/$arch\n' "$SITE"
+      printf 'Server = %s\n' "$SITE"
     } >> "$conf"
     printf '==> pacman repo registered in %s\n' "$conf"
   fi

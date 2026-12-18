@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# make-repos.sh <dist-dir> <output-dir>
+# make-repos.sh <dist-dir> [output-dir]
 #
-# Generate BOTH package repositories into one static site tree (GitHub
-# Pages): the APT repo at the root (dists/ + pool/) and the
-# termux-pacman repo under pacman/aarch64/. One site, two package
-# managers; packages accumulate across runs in both.
+# Generate BOTH repository index sets (apt flat repo + termux-pacman
+# sync db) for the packages in <dist-dir>, written into <output-dir>
+# (default: <dist-dir> itself). Index files only:
+#
+#   Packages, Packages.gz, Release                  (apt, flat ./)
+#   omp-termux.db{,.tar.gz}, omp-termux.files{,.tar.gz}  (pacman)
+#
+# They ship as GitHub Release assets next to the .deb/.pkg.tar.xz —
+# the packages exceed GitHub's 100 MB git file limit, so gh-pages
+# branch hosting is impossible. Clients point at
+# releases/latest/download, which always serves the newest release's
+# indices and packages together, so upgrades just work.
 source "$(dirname "$0")/lib/common.sh"
 
 dist_dir="${1:-}"
-out_dir="${2:-}"
-[[ -n "$dist_dir" && -n "$out_dir" ]] || die "usage: make-repos.sh <dist-dir> <output-dir>"
+out_dir="${2:-$dist_dir}"
+[[ -n "$dist_dir" ]] || die "usage: make-repos.sh <dist-dir> [output-dir]"
 
 "$ROOT_DIR/scripts/make-apt-repo.sh" "$dist_dir" "$out_dir"
 "$ROOT_DIR/scripts/make-pacman-repo.sh" "$dist_dir" "$out_dir"
-log "repos ready: $out_dir (apt + pacman)"
+log "repo indices ready: $out_dir (apt + pacman)"

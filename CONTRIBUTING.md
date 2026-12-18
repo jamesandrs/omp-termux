@@ -8,7 +8,9 @@ sane and the maintainer's GitHub Actions budget intact:
 - **One target**: Android arm64 (bionic, API >= 28). No glibc/musl/proot
   variants, no x86_64 Termux builds. Distribution is package-manager
   formats only: `.deb` (apt/pkg) + `.pkg.tar.xz` (termux-pacman), both
-  repos on one GitHub Pages site.
+  flat repos served as GitHub Release assets via
+  `releases/latest/download` (no gh-pages: packages exceed the 100 MB
+  git file limit).
 - **Fail loud, never silent-skip**: a patch that does not apply, a missing
   Android Bun asset, an invalid `.deb`, or a glibc DT_NEEDED aborts the
   build. Shipping a binary that cannot start on Termux is the failure

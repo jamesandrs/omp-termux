@@ -1,23 +1,41 @@
-#!/usr/bin/env python3
-"""Validate a generated apt+pacman repo site (dummy 1.2.3 packages)."""
+"""Validate generated flat apt+pacman repo indices (dummy 1.2.3 packages).
+
+Indices live in the dist dir next to the packages and ship as GitHub
+Release assets; Filename/%FILENAME% are bare basenames.
+"""
+import gzip
 import hashlib
 import pathlib
 import sys
 import tarfile
 
-site = pathlib.Path(sys.argv[1])
-repo = site / "pacman/aarch64"
-pkg = repo / "omp-1.2.3-1-aarch64.pkg.tar.xz"
-assert pkg.exists(), pkg
-assert (site / "dists/stable/Release").exists()
-with tarfile.open(repo / "omp-termux.db.tar.gz") as db:
-    desc = db.extractfile("omp-1.2.3-1/desc").read().decode()
-assert "%FILENAME%\nomp-1.2.3-1-aarch64.pkg.tar.xz" in desc, desc
-assert "%ISIZE%\n28" in desc and "%ARCH%\naarch64" in desc, desc
-sha = hashlib.sha256(pkg.read_bytes()).hexdigest()
-assert f"%SHA256SUM%\n{sha}" in desc, desc
-assert f"%CSIZE%\n{pkg.stat().st_size}" in desc, desc
-with tarfile.open(repo / "omp-termux.files.tar.gz") as db:
+dist = pathlib.Path(sys.argv[1])
+deb = dist / "omp_1.2.3_aarch64.deb"
+pkg = dist / "omp-1.2.3-1-aarch64.pkg.tar.xz"
+assert deb.exists() and pkg.exists()
+
+packages = (dist / "Packages").read_text()
+assert "Package: omp" in packages, packages
+assert "Filename: omp_1.2.3_aarch64.deb" in packages, packages
+assert f"Size: {deb.stat().st_size}" in packages, packages
+assert f"SHA256: {hashlib.sha256(deb.read_bytes()).hexdigest()}" in packages
+assert gzip.decompress((dist / "Packages.gz").read_bytes()).decode() == packages
+
+release = (dist / "Release").read_text()
+assert "Origin: omp-termux" in release and "Architectures: aarch64" in release
+for name in ("Packages", "Packages.gz"):
+    data = (dist / name).read_bytes()
+    assert f"{hashlib.sha256(data).hexdigest()} {len(data)} {name}" in release, release
+
+for dbname in ("omp-termux.db.tar.gz", "omp-termux.db"):
+    with tarfile.open(dist / dbname) as db:
+        desc = db.extractfile("omp-1.2.3-1/desc").read().decode()
+    assert "%FILENAME%\nomp-1.2.3-1-aarch64.pkg.tar.xz" in desc, desc
+    assert "%ISIZE%\n28" in desc and "%ARCH%\naarch64" in desc, desc
+    sha = hashlib.sha256(pkg.read_bytes()).hexdigest()
+    assert f"%SHA256SUM%\n{sha}" in desc, desc
+    assert f"%CSIZE%\n{pkg.stat().st_size}" in desc, desc
+with tarfile.open(dist / "omp-termux.files.tar.gz") as db:
     files = db.extractfile("omp-1.2.3-1/files").read().decode()
 assert "data/data/com.termux/files/usr/bin/omp" in files, files
 print("repos validated")

@@ -42,7 +42,8 @@ Known limitations (honest list, see `docs/porting-notes.md`):
 ## Install
 
 One command — auto-detects apt/pkg vs termux-pacman, registers the
-omp-termux repository (one GitHub Pages site serving both formats)
+omp-termux repository (flat repos served as GitHub Release assets
+via `releases/latest/download`, both formats)
 and installs `omp`:
 
 ```bash
@@ -62,7 +63,7 @@ writes exactly one source file,
 `$PREFIX/etc/apt/sources.list.d/omp-termux.list`:
 
 ```text
-deb [trusted=yes arch=aarch64] https://jamesandrs.github.io/omp-termux stable main
+deb [trusted=yes arch=aarch64] https://github.com/jamesandrs/omp-termux/releases/latest/download/ ./
 ```
 
 For termux-pacman it appends one repo section to
@@ -71,7 +72,7 @@ For termux-pacman it appends one repo section to
 ```ini
 [omp-termux]
 SigLevel = Optional TrustAll
-Server = https://jamesandrs.github.io/omp-termux/pacman/$arch
+Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
 ```
 
 (Both repos are unsigned — `trusted=yes` / `TrustAll`; integrity comes
@@ -122,12 +123,15 @@ only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 - A **daily scheduled workflow** checks `can1357/oh-my-pi` for a newer
   release. If one exists, it bumps the pins, builds, publishes a GitHub
   release (`v<version>-termux.1`, with `.deb`, `.pkg.tar.xz`,
-  `SHA256SUMS`), updates both repos on GitHub Pages, and commits the pins bump. If
+  `SHA256SUMS`, plus the apt/pacman repo indices as release assets),
+  and commits the pins bump. If
   upstream is unchanged, it exits without building. If the patch series
   no longer applies, it files an issue and publishes nothing.
 - Manual builds: Actions → **Build omp-termux** → Run workflow
   (artifact only). Commits never trigger builds.
-- Release tags `v<version>-termux.<n>` build + publish + update both repos.
+- Release tags `v<version>-termux.<n>` build + publish (indices included
+  as release assets; `releases/latest/download` always serves the newest
+  release's indices and packages together, so upgrades just work).
 
 ## Build from source
 

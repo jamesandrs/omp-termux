@@ -20,9 +20,9 @@ Initial release. Device-validated on Termux (Android arm64).
   shipping (`dpkg-deb --info/--contents`; pacman `xz -t` + exact
   `.PKGINFO` size).
 - One-command installer auto-detecting apt/pkg vs termux-pacman,
-  registering the matching repo on one GitHub Pages site
-  (`https://jamesandrs.github.io/omp-termux`), direct-download
+  registering the matching flat repo served as GitHub Release assets
+  via `releases/latest/download`, direct-download
   fallback mode.
 - Daily scheduled workflow: auto-release when upstream oh-my-pi
-  publishes a newer version; apt+pacman repos on GitHub Pages
-  accumulate all published versions.
+  publishes a newer version; apt+pacman repo indices ship as release
+  assets (packages exceed GitHub's 100 MB git limit, so no gh-pages).

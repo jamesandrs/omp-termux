@@ -62,15 +62,19 @@ Key choices:
 
 ## Distribution: apt + pacman repos + auto-release
 
-- **One site, both package managers.** `scripts/make-repos.sh` builds
-  a static APT repository (`pool/main/o/omp/*.deb`,
-  `dists/stable/main/binary-aarch64/Packages{,.gz}`,
-  `dists/stable/Release`) and a termux-pacman repository
-  (`pacman/aarch64/omp-<ver>-<rel>-aarch64.pkg.tar.xz` +
-  `omp-termux.db.tar.gz` sync db) into one tree published to the
-  `gh-pages` branch and served at
-  `https://jamesandrs.github.io/omp-termux`. Packages accumulate in
-  both: indices regenerate from every package ever published.
+- **Flat repos as release assets, both package managers.** The
+  packages (~120 MB each) exceed GitHub's 100 MB git file limit, so
+  gh-pages branch hosting is impossible. Instead
+  `scripts/make-repos.sh` generates index files only into `dist/` — a
+  flat APT repo (`Packages{,.gz}`, `Release`; stanza `Filename` is the
+  bare `.deb` basename) and the termux-pacman sync db
+  (`omp-termux.db{,.tar.gz}`, `omp-termux.files{,.tar.gz}`; desc
+  `%FILENAME%` is the bare package basename) — and they ship as GitHub
+  Release assets next to the packages. Clients point at
+  `https://github.com/jamesandrs/omp-termux/releases/latest/download`
+  (apt: `deb [trusted=yes arch=aarch64] <base>/ ./`; pacman:
+  `Server = <base>`), which always serves the newest release's
+  indices and packages together, so upgrades just work.
   Package-manager formats only — no plain archive duplicating them.
 - **Archive validation gates.** `.deb` archives pass
   `dpkg-deb --info`/`--contents`; pacman packages are built manually

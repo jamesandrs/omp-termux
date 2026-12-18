@@ -24,8 +24,10 @@ Termux-only overlay for oh-my-pi. Read `docs/architecture.md` and
   from device-verified. Do not claim a subsystem works on Termux until it
   has been observed on a device. (19.8.2 device-validated 2026-12-18.)
 - **Package-manager formats only**: `.deb` (apt/pkg) + `.pkg.tar.xz`
-  (termux-pacman), both repos on one GitHub Pages site
-  (`scripts/make-repos.sh`, packages accumulate, unsigned:
+  (termux-pacman), flat repos served as GitHub Release assets via
+  `releases/latest/download` (`scripts/make-repos.sh` generates index
+  files only into dist/; packages exceed GitHub's 100 MB git limit so
+  gh-pages hosting is impossible; unsigned:
   `trusted=yes` / `SigLevel = Optional TrustAll`). No plain archive
   duplicating the packages. `.deb` must pass
   `dpkg-deb --info`/`--contents`; pacman pkg must pass `xz -t` with

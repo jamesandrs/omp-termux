@@ -6,4 +6,3 @@ artifacts/
 *.tar.gz
 build.log
 issue-body.md
-apt-site/

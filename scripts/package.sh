@@ -46,6 +46,10 @@ Description: oh-my-pi (omp) AI coding agent, native bionic build for Termux.
 EOF
   deb="$DIST_DIR/${PKG_NAME}_${version_suffix}_aarch64.deb"
   dpkg-deb --build --root-owner-group "$deb_root" "$deb" >/dev/null
+  # Validation gate: a broken archive must never ship. (No pacman
+  # package exists in this project — apt/.deb + tarball only.)
+  dpkg-deb --info "$deb" >/dev/null || die "built .deb failed dpkg-deb --info: $deb"
+  dpkg-deb --contents "$deb" >/dev/null || die "built .deb failed dpkg-deb --contents: $deb"
   log "deb: $deb"
 else
   warn "dpkg-deb not found — skipping .deb (tarball still produced)"

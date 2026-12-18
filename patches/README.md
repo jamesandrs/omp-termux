@@ -18,6 +18,7 @@ applied; anything else aborts the build.
 | `0008-shell-android-proctree-tty.patch` | `crates/shell`: widen proctree/proc platform gates to Android; tty `VDSUSP`/`VSTATUS` excluded, `VSWTC`/`VDISABLE=0` included; `getnameinfo` cast | pidfd/procfs platform impls were linux-gated while callers are unconditional; bionic termios matches Linux here (no VDSUSP/VSTATUS, VSWTC present, `_POSIX_VDISABLE` is 0). |
 
 | `0009-natives-desktop-pty-android.patch` | `crates/natives`: Android `EscapeMonitor` is `Infallible`/none, `AxHandle::Unsupported` variant, PTY `TIOCSCTTY` ioctl cast | Desktop automation has no Android backend; the lease/ax types were empty on Android so matches/fields broke. PTY controlling-terminal ioctl takes `c_int` request on bionic like Linux. |
+| `0010-compile-target-with-executable-path.patch` | `packages/coding-agent/scripts/compile-binary.ts`: pass both `executablePath` and `target` to `Bun.build` compile | They were mutually exclusive upstream. Without `target`, the `process.platform`/`process.arch` defines baked into the bundle default to the build host (`linux-x64`), so on device the natives loader looked for `pi_natives.linux-x64.node` (first device run, 2026-12-18). With `target: bun-linux-arm64-android` + Android Bun template they bake as `android`/`arm64`. |
 
 Rust-side Android fixes land here too as the cross-compile surfaces them
 (`cfg(target_os = "linux")` gates that bionic can satisfy become

@@ -6,7 +6,7 @@ SHELL := /bin/bash
 build: ## fetch + patch + natives + compile + verify
 	bash ./scripts/build.sh
 
-package: ## .deb + tarball + SHA256SUMS under dist/
+package: ## .deb + pacman pkg + SHA256SUMS under dist/
 	bash ./scripts/package.sh
 
 fetch: ## clone pinned oh-my-pi tree

@@ -29,6 +29,10 @@ source "$(dirname "$0")/lib/common.sh"
 
 dist_dir="${1:-}"
 out_dir="${2:-$dist_dir}"
+# Absolutize: subshells cd elsewhere and must still find the output dir
+# (CI passes a relative "dist"; a relative out_dir broke tar -czf there).
+dist_dir="$(realpath -m "$dist_dir")"
+out_dir="$(realpath -m "$out_dir")"
 [[ -n "$dist_dir" ]] || die "usage: make-pacman-repo.sh <dist-dir> [output-dir]"
 [[ -d "$dist_dir" ]] || die "dist dir not found: $dist_dir"
 require_cmd tar

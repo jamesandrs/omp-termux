@@ -18,8 +18,17 @@ host_bun="$(bun --version)"
 
 # JS dependencies for the bundle. --ignore-scripts: native install scripts
 # would fetch/build glibc addons we replace with the bionic build anyway.
+# But root `prepare` must still run explicitly: it generates gitignored
+# viewer.generated.json / extension.generated.json that the bundle
+# statically imports (missing them fails compile-binary resolution).
 log "installing JS dependencies (bun install --ignore-scripts)"
 (cd "$SRC_DIR" && bun install --ignore-scripts --frozen-lockfile)
+log "generating bundle assets (bun run prepare)"
+(cd "$SRC_DIR" && bun run prepare)
+[[ -f "$SRC_DIR/packages/coding-agent/src/export/html/viewer.generated.json" ]] \
+  || die "prepare did not generate viewer.generated.json"
+[[ -f "$SRC_DIR/packages/coding-agent/src/tools/browser/relay/extension.generated.json" ]] \
+  || die "prepare did not generate extension.generated.json"
 
 "$ROOT_DIR/scripts/build-natives.sh"
 

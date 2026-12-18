@@ -1,0 +1,26 @@
+diff --git a/packages/ai/src/auth/credential-cipher.ts b/packages/ai/src/auth/credential-cipher.ts
+index f416140..aa52349 100644
+--- a/packages/ai/src/auth/credential-cipher.ts
++++ b/packages/ai/src/auth/credential-cipher.ts
+@@ -201,7 +201,7 @@ export async function credentialVaultAvailable(): Promise<boolean> {
+ 	const env = Bun.env;
+ 	const headless =
+ 		Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT || env.CI) ||
+-		(process.platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY);
++		((process.platform === "linux" || process.platform === "android") && !env.DISPLAY && !env.WAYLAND_DISPLAY);
+ 	if (TEST_PROCESS || headless || !vaultTrusted()) return false;
+ 	try {
+ 		await Bun.secrets.get(VAULT_ENTRY);
+diff --git a/packages/coding-agent/src/cli/commands/init-xdg.ts b/packages/coding-agent/src/cli/commands/init-xdg.ts
+index ca5346f..5215786 100644
+--- a/packages/coding-agent/src/cli/commands/init-xdg.ts
++++ b/packages/coding-agent/src/cli/commands/init-xdg.ts
+@@ -5,7 +5,7 @@ import * as path from "node:path";
+ const APP_NAME = "omp";
+ 
+ export async function initXdg(): Promise<void> {
+-	if (process.platform !== "linux" && process.platform !== "darwin") {
++	if (process.platform !== "linux" && process.platform !== "darwin" && process.platform !== "android") {
+ 		console.error("XDG directory setup is only supported on Linux and macOS.");
+ 		process.exit(1);
+ 	}

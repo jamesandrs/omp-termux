@@ -1,0 +1,91 @@
+diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
+index 65e2422..704e626 100644
+--- a/crates/natives/Cargo.toml
++++ b/crates/natives/Cargo.toml
+@@ -19,7 +19,6 @@ workspace = true
+ aho-corasick.workspace = true
+ anyhow.workspace = true
+ async-trait.workspace = true
+-arboard.workspace = true
+ base64.workspace = true
+ fontdue.workspace = true
+ ttf-parser.workspace = true
+@@ -98,6 +97,11 @@ objc2-application-services = { version = "=0.3.2", default-features = true }
+ objc2-core-foundation = "=0.3.2"
+ unicode-bidi = "=0.3.18"
+ 
++[target.'cfg(not(target_os = "android"))'.dependencies]
++# arboard has no Android backend; Termux clipboard goes through the JS
++# termux-clipboard-* path instead (see clipboard_android.rs).
++arboard.workspace = true
++
+ [target.'cfg(unix)'.dependencies]
+ libc.workspace = true
+ 
+diff --git a/crates/natives/src/clipboard.rs b/crates/natives/src/clipboard.rs
+index 50d6dab..ffe44a2 100644
+--- a/crates/natives/src/clipboard.rs
++++ b/crates/natives/src/clipboard.rs
+@@ -1,3 +1,5 @@
++#![cfg(not(target_os = "android"))]
++
+ //! Clipboard utilities backed by arboard.
+ //!
+ //! Provides text copy, text read, and image read support across Linux, macOS,
+diff --git a/crates/natives/src/clipboard_android.rs b/crates/natives/src/clipboard_android.rs
+new file mode 100644
+index 0000000..e9ac98d
+--- /dev/null
++++ b/crates/natives/src/clipboard_android.rs
+@@ -0,0 +1,36 @@
++//! Clipboard on Android/Termux: arboard has no Android backend, so the
++//! native entry points report unavailable and the JS layer falls back to
++//! `termux-clipboard-set` / `termux-clipboard-get` (Termux:API).
++
++use napi::{JsString, bindgen_prelude::*};
++use napi_derive::napi;
++
++use crate::task;
++
++/// Clipboard image payload encoded as PNG bytes (shape kept for the JS API).
++#[napi(object)]
++pub struct ClipboardImage {
++	pub data:      Uint8Array,
++	pub mime_type: String,
++}
++
++fn unavailable<T>() -> Result<T> {
++	Err(Error::from_reason(
++		"native clipboard unavailable on Android/Termux; use termux-clipboard-set/get (Termux:API)",
++	))
++}
++
++#[napi]
++pub fn copy_to_clipboard(_text: JsString) -> Result<()> {
++	unavailable()
++}
++
++#[napi]
++pub fn read_text_from_clipboard() -> task::Promise<Option<String>> {
++	task::blocking("clipboard.read_text", (), move |_| unavailable())
++}
++
++#[napi]
++pub fn read_image_from_clipboard() -> task::Promise<Option<ClipboardImage>> {
++	task::blocking("clipboard.read_image", (), move |_| unavailable())
++}
+diff --git a/crates/natives/src/lib.rs b/crates/natives/src/lib.rs
+index 656919e..d1351a0 100644
+--- a/crates/natives/src/lib.rs
++++ b/crates/natives/src/lib.rs
+@@ -31,6 +31,10 @@ pub mod block;
+ #[cfg(all(target_os = "linux", target_env = "gnu"))]
+ mod bundled_libc;
+ pub mod chromium;
++#[cfg(not(target_os = "android"))]
++pub mod clipboard;
++#[cfg(target_os = "android")]
++#[path = "clipboard_android.rs"]
+ pub mod clipboard;
+ pub mod console_input;
+ pub mod console_threads;

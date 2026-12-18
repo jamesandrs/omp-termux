@@ -11,8 +11,9 @@ set -euo pipefail
 #
 # New .deb files are copied from <dist-dir> into the pool; indices are
 # regenerated from EVERY .deb already in the pool, so publishing a new
-# version never drops older ones. This is the only package repository:
-# apt/pkg only, no pacman package by design.
+# version never drops older ones. The termux-pacman repo lives on the
+# same site under pacman/ (scripts/make-pacman-repo.sh); make-repos.sh
+# generates both.
 #
 # The repo is unsigned; clients use `trusted=yes` (see install.sh).
 # Integrity comes from HTTPS transport plus the per-package MD5/SHA256

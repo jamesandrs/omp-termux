@@ -2,8 +2,8 @@
 # Bump deliberately: patches/ are anchored to OMP_COMMIT and
 # scripts/apply-patches.sh hard-fails when an anchor drifts.
 
-# oh-my-pi upstream (the maintainer's fork; override OMP_REPO/OMP_COMMIT to
-# build can1357/oh-my-pi or a newer tree).
+# oh-my-pi upstream can1357/oh-my-pi. The daily scheduled workflow bumps
+# OMP_VERSION/OMP_COMMIT automatically when upstream publishes a release.
 OMP_VERSION="${OMP_VERSION:-19.8.2}"
 OMP_REPO="${OMP_REPO:-https://github.com/can1357/oh-my-pi.git}"
 OMP_COMMIT="${OMP_COMMIT:-e3b95344b3f24c7bbe42c9e482b05419cd337a00}"

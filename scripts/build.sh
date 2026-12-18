@@ -6,6 +6,8 @@ set -euo pipefail
 source "$(dirname "$0")/lib/common.sh"
 
 require_cmd bun
+# Files pushed via the GitHub contents API land non-executable; fix modes.
+chmod +x "$ROOT_DIR"/scripts/*.sh "$ROOT_DIR"/tests/run.sh "$ROOT_DIR"/tools/*.sh 2>/dev/null || true
 require_cmd git
 host_bun="$(bun --version)"
 [[ "$host_bun" == "$BUN_VERSION" ]] || \

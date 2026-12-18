@@ -23,19 +23,23 @@ Termux-only overlay for oh-my-pi. Read `docs/architecture.md` and
 - **Honest status**: `docs/porting-notes.md` distinguishes pipeline-ready
   from device-verified. Do not claim a subsystem works on Termux until it
   has been observed on a device. (19.8.2 device-validated 2026-12-18.)
-- **apt-only distribution**: single APT source on GitHub Pages
-  (`scripts/make-apt-repo.sh`, pool accumulates, `trusted=yes`) + release
-  tarball. **No pacman package, ever.** `.deb` must pass
-  `dpkg-deb --info`/`--contents` before shipping.
+- **Package-manager formats only**: `.deb` (apt/pkg) + `.pkg.tar.xz`
+  (termux-pacman), both repos on one GitHub Pages site
+  (`scripts/make-repos.sh`, packages accumulate, unsigned:
+  `trusted=yes` / `SigLevel = Optional TrustAll`). No plain archive
+  duplicating the packages. `.deb` must pass
+  `dpkg-deb --info`/`--contents`; pacman pkg must pass `xz -t` with
+  `.PKGINFO` size = exact payload bytes, payload at
+  `data/data/com.termux/files/usr/bin/omp`.
 - **Auto-release**: daily schedule checks `can1357/oh-my-pi`
   (`scripts/check-upstream.sh`); newer upstream bumps pins, builds,
-  releases, updates the APT repo, commits the bump. Patch drift files an
+  releases, updates both repos, commits the bump. Patch drift files an
   issue and publishes nothing — never force a release past a failed patch.
 
 ## Commands
 
 ```bash
 make build     # fetch + patch + natives + compile + verify (needs NDK)
-make package   # .deb + tarball + SHA256SUMS
+make package   # .deb + pacman pkg + SHA256SUMS
 make test      # shell unit tests
 ```

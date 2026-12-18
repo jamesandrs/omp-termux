@@ -19,6 +19,7 @@ Termux-only overlay for oh-my-pi. Read `docs/architecture.md` and
   in `patches/README.md`.
 - **Generated output is not source**: `build/`, `dist/`, artifacts and
   packages are disposable; never commit them.
+- **Test locally before pushing**: GitHub Actions minutes are the maintainer's budget. Reproduce and verify fixes on the local cross toolchain (`cargo check -p omp-natives --target aarch64-linux-android` with NDK, patch series applied) before committing/pushing; CI is manual-dispatch only and confirms, it does not debug.
 - **Honest status**: `docs/porting-notes.md` distinguishes pipeline-ready
   from device-verified. Do not claim a subsystem works on Termux until it
   has been observed on a device.

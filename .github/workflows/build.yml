@@ -49,21 +49,40 @@ jobs:
           ndk-version: ${{ env.NDK_VERSION }}
           add-to-path: false
 
-      - name: Cache cargo registry + build
-        uses: actions/cache@v4
+      # Restore/save split with save-always: the combined actions/cache
+      # step only saves on job success, so every failed build threw away
+      # the whole cargo target dir and the next run recompiled ~700
+      # crates from scratch. Unique key per run + prefix restore keeps
+      # the newest cache; GitHub evicts old ones LRU (10 GB repo cap).
+      - name: Restore cargo registry + build cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.bun/install/cache
             build/oh-my-pi/target
-          key: cargo-android-${{ hashFiles('scripts/lib/pins.sh') }}
-          restore-keys: cargo-android-
+          key: cargo-android-${{ hashFiles('scripts/lib/pins.sh') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-android-${{ hashFiles('scripts/lib/pins.sh') }}-
+            cargo-android-
 
       - name: Build (fetch, patch, natives, compile, verify)
         run: |
           set -o pipefail
           export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
           ./scripts/build.sh 2>&1 | tee build.log
+
+      - name: Save cargo registry + build cache (even on failure)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.bun/install/cache
+            build/oh-my-pi/target
+          key: cargo-android-${{ hashFiles('scripts/lib/pins.sh') }}-${{ github.run_id }}
 
       - name: Package (.deb + tarball + checksums)
         run: ./scripts/package.sh

@@ -1,39 +1,70 @@
 # omp-termux
 
-[oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`) for **Termux on Android arm64** —
-a native bionic build with zero glibc dependencies, modeled on
-[opencode-termux](https://github.com/Hope2333/opencode-termux).
+[![Build](https://github.com/jamesandrs/omp-termux/actions/workflows/build.yml/badge.svg)](https://github.com/jamesandrs/omp-termux/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/jamesandrs/omp-termux)](https://github.com/jamesandrs/omp-termux/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Upstream `omp` ships `linux-arm64` binaries linked against glibc. Termux runs on
-Android's bionic libc, has no `/bin`, `/usr`, or glibc loader, so the official
-binary cannot start there. This repo is a patch + build overlay: it fetches a
-pinned oh-my-pi tree, applies a small Termux patch series, cross-compiles the
-Rust native addon for `aarch64-linux-android`, and compiles the CLI with the
-official Android (bionic) Bun as the embedded runtime.
+[oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`) for **Termux on
+Android arm64** — a native bionic build with zero glibc dependencies,
+modeled on [opencode-termux](https://github.com/Hope2333/opencode-termux)'s
+native line.
+
+Upstream `omp` ships `linux-arm64` binaries linked against glibc. Termux
+runs on Android's bionic libc, has no `/bin`, `/usr`, or glibc loader, so
+the official binary cannot start there. This repo is a patch + build
+overlay: it fetches a pinned oh-my-pi tree from upstream
+`can1357/oh-my-pi`, applies a small Termux patch series, cross-compiles
+the Rust native addon for `aarch64-linux-android`, and compiles the CLI
+with the official Android (bionic) Bun as the embedded runtime.
 
 ## Status
 
-Early. The build pipeline, patch series, packaging, and CI are in place; the
-first end-to-end device validation is still pending. Expect breakage, and
-please file issues with `tools/probe-device.sh` output attached.
+**Working and device-validated** on Termux (2026-12-18, oh-my-pi 19.8.2,
+reference kernel `Linux localhost 6.6.58-android15-8-g33c1ba9ffede-4k
+aarch64 Android`): TUI starts and runs on-device.
 
-Target environment:
+Requirements:
 
 - Android arm64 (aarch64), Android API >= 28 (Android 9+)
 - Termux (F-Droid / GitHub builds), `$PREFIX=/data/data/com.termux/files/usr`
-- Reference device kernel: `Linux localhost 6.6.58-android15-8-... aarch64 Android`
+
+Known limitations (honest list, see `docs/porting-notes.md`):
+
+- Embeddings / tiny models / STT (`fastembed`, `onnxruntime-node`,
+  sherpa-onnx) fetch glibc bindings upstream — **not supported** on Termux.
+- Desktop automation (X11/Wayland/AT-SPI) is unavailable on Android.
+- Native clipboard is gated off; clipboard works via Termux:API
+  (`termux-clipboard-get/set`, needs the Termux:API app + `pkg install termux-api`).
+- Browser tool has no desktop Chrome on Termux; expect degraded behavior.
+- Self-update is intentionally unsupported — update via `pkg` (below),
+  never via a glibc binary swap.
 
 ## Install
 
-Once a release is published:
+One command — registers the omp-termux APT repository as a single
+pkg/apt source and installs `omp`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh
 omp --version
 ```
 
-The installer refuses to run outside Termux/aarch64, downloads the release
-tarball, verifies its SHA-256, and installs `omp` into `$PREFIX/bin`.
+Upgrade later with:
+
+```bash
+pkg upgrade omp
+```
+
+The installer refuses to run outside Termux/aarch64. It writes exactly
+one source file, `$PREFIX/etc/apt/sources.list.d/omp-termux.list`:
+
+```text
+deb [trusted=yes arch=aarch64] https://jamesandrs.github.io/omp-termux stable main
+```
+
+(`trusted=yes`: the repo is unsigned; integrity comes from HTTPS plus
+the per-package hashes in the Packages index, which apt verifies.
+**apt/pkg only — there is no pacman package in this project, by design.**)
 
 Recommended Termux packages for full functionality:
 
@@ -41,30 +72,51 @@ Recommended Termux packages for full functionality:
 pkg install git ripgrep fd termux-api
 ```
 
-(`termux-api` + the Termux:API app enable clipboard integration; upstream omp
-already speaks `termux-clipboard-get/set`.)
+### Manual install
+
+From the [latest release](https://github.com/jamesandrs/omp-termux/releases/latest):
+
+```bash
+# .deb (recommended; same package the APT repo serves)
+pkg install ./omp_<version>_aarch64.deb
+
+# or the tarball fallback (no apt source registered)
+curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh -s -- --tarball
+```
+
+Verify downloads against the release `SHA256SUMS`.
 
 ## How it works
 
 | Piece | Upstream | omp-termux |
 |---|---|---|
-| JS runtime | glibc Bun (`bun-linux-arm64`) | official Android Bun (`bun-linux-aarch64-android`, bionic) used as the `Bun.build` compile template via `executablePath` |
-| Rust natives (`pi_natives.*.node`) | `aarch64-unknown-linux-gnu` | `aarch64-linux-android` via NDK clang, embedded under the `linux-arm64` tag the loader expects |
-| Platform detection | `process.platform === "linux"` | patch series maps Android Bun's `"android"` onto the linux paths where bionic behaves like Linux |
+| JS runtime | glibc Bun (`bun-linux-arm64`) | official Android Bun (`bun-linux-aarch64-android`, bionic) as the `Bun.build` compile template via `executablePath`, with `target: bun-linux-arm64-android` so platform/arch defines bake correctly |
+| Rust natives (`pi_natives.*.node`) | `aarch64-unknown-linux-gnu` | `aarch64-linux-android` via NDK clang, embedded under the `linux-arm64` tag; the loader treats the embedded manifest tag as authoritative |
+| Platform detection | `process.platform === "linux"` | patch series maps Android onto the linux paths where bionic behaves like Linux |
 | Shell paths | `/bin/sh`, `/bin`, `/usr/bin` | `$PREFIX/bin` first (Termux has no `/bin`) |
-| Self-update | downloads glibc `linux-arm64` build | left unsupported on `android-arm64` on purpose — update via omp-termux releases / `pkg` instead of bricking the install with a glibc binary |
-| Embeddings (`fastembed`/`onnxruntime-node`) | on-demand glibc install | not supported on Termux yet; the feature must degrade, not crash (tracked in `docs/porting-notes.md`) |
+| Clipboard | `arboard` (desktop) | gated off on Android; JS layer uses `termux-clipboard-*` |
+| Self-update | downloads glibc `linux-arm64` build | unsupported on purpose — update via `pkg upgrade omp` |
+| Embeddings (`fastembed`/`onnxruntime-node`) | on-demand glibc install | not supported on Termux |
 
-Build focus is Termux only: one target (`android-arm64`), one package name
-(`omp`), no glibc/musl/proot variants.
+Build focus is Termux only: one target (`android-arm64`), one package
+name (`omp`), no glibc/musl/proot variants, no pacman package.
 
-## Build
+## Releases & updates
 
-CI (`.github/workflows/build.yml`) is the reference builder: it cross-compiles
-on `ubuntu-latest` with the Android NDK and uploads a `.deb`, a tarball, and
-checksums. On a tag (`v<omp-version>-termux.<n>`) it publishes a GitHub release.
+- A **daily scheduled workflow** checks `can1357/oh-my-pi` for a newer
+  release. If one exists, it bumps the pins, builds, publishes a GitHub
+  release (`v<version>-termux.1`, with `.deb`, tarball, `SHA256SUMS`),
+  updates the APT repo on GitHub Pages, and commits the pins bump. If
+  upstream is unchanged, it exits without building. If the patch series
+  no longer applies, it files an issue and publishes nothing.
+- Manual builds: Actions → **Build omp-termux** → Run workflow
+  (artifact only). Commits never trigger builds.
+- Release tags `v<version>-termux.<n>` build + publish + update the APT repo.
 
-Locally (Linux x86_64 host with Bun, Rust nightly from upstream's
+## Build from source
+
+CI (`.github/workflows/build.yml`) is the reference builder. Locally
+(Linux x86_64 host with Bun, Rust nightly from upstream's
 `rust-toolchain.toml`, and an Android NDK):
 
 ```bash
@@ -75,22 +127,25 @@ make test         # shell unit tests (no upstream tree needed)
 ```
 
 Pins live in `scripts/lib/pins.sh` (oh-my-pi commit/version, Bun version,
-Android API level). Bump them deliberately; the patch series is anchored to the
-pinned tree and `scripts/apply-patches.sh` fails loud when an anchor drifts —
-never silent-skip a patch and ship a broken binary.
+Android API level). The patch series is anchored to the pinned tree and
+`scripts/apply-patches.sh` fails loud when an anchor drifts — never
+silent-skip a patch and ship a broken binary. See `CONTRIBUTING.md`.
 
 ## Layout
 
 ```text
 patches/     Termux patch series applied to the pinned oh-my-pi tree
-scripts/     fetch, patch, build natives, compile, verify, package
+scripts/     fetch, patch, build natives, compile, verify, package,
+             APT repo generation, upstream release check
 tools/       device probe for bug reports
 docs/        architecture + porting notes (blocker matrix)
 tests/       shell unit tests
-.github/     CI build + upstream drift probe
+.github/     CI build / auto-release + issue & PR templates
+install.sh   one-command installer (apt source, tarball fallback)
 ```
 
 ## Credits / license
 
-oh-my-pi is MIT-licensed by Stencil Labs, Inc.; this overlay is MIT too.
-Build approach follows opencode-termux's native bionic line.
+oh-my-pi is MIT-licensed by Stencil Labs, Inc.; this overlay is MIT too
+(see `LICENSE`). Build approach follows opencode-termux's native bionic
+line. Not affiliated with the oh-my-pi or Termux projects.

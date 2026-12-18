@@ -1,0 +1,24 @@
+diff --git a/packages/natives/native/loader-state.js b/packages/natives/native/loader-state.js
+index 31f7eae..0641ebe 100644
+--- a/packages/natives/native/loader-state.js
++++ b/packages/natives/native/loader-state.js
+@@ -253,7 +253,7 @@ export function nativeCacheHolders(dir) {
+ 			result.stderr.length === 0 && (result.exitCode === 0 || (result.exitCode === 1 && holders.length === 0));
+ 		return { holders, complete };
+ 	}
+-	if (process.platform === "linux") {
++	if (process.platform === "linux" || process.platform === "android") {
+ 		// dlopen closes its descriptor, but the file remains in the process's
+ 		// memory map until it exits. /proc escapes newline in mapped paths.
+ 		const prefix = `${fs.realpathSync(dir)}/`.replaceAll("\n", "\\012");
+@@ -785,7 +785,9 @@ function buildHelpMessage(ctx) {
+  * @param {{ nativeDir?: string; platform?: NodeJS.Platform | string; isCompiledBinary?: boolean; leafPackageDir?: string | null }} [overrides]
+  */
+ export function initLoaderContext(overrides = {}) {
+-	const platform = overrides.platform ?? process.platform;
++	// omp-termux: Android (bionic) builds embed the addon under the
++	// linux-arm64 tag; android Bun reports process.platform === "android".
++	const platform = overrides.platform ?? (process.platform === "android" ? "linux" : process.platform);
+ 	const platformTag = `${platform}-${process.arch}`;
+ 	const packageVersion = packageJson.version;
+ 	const nativeDir = overrides.nativeDir ?? path.join(import.meta.dir, "..", "native");

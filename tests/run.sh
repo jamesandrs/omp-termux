@@ -46,10 +46,11 @@ if command -v bun >/dev/null 2>&1; then
   check "compile-binary.ts parses" bun build "$ROOT_DIR/scripts/compile-binary.ts" --target=bun --outfile=/dev/null
 fi
 
-# install.sh is POSIX sh and apt-only (no pacman anywhere in the repo).
+# install.sh is POSIX sh; package-manager formats only (no tarball).
 check "install.sh sh -n" sh -n "$ROOT_DIR/install.sh"
-check "no pacman package" bash -c "! grep -ri 'pacman' '$ROOT_DIR/scripts' '$ROOT_DIR/install.sh' '$ROOT_DIR/.github' 2>/dev/null | grep -vi 'no pacman' | grep -q ." 
+check "no tarball shipping" bash -c "! grep -rn 'tarball' '$ROOT_DIR/scripts' '$ROOT_DIR/install.sh' '$ROOT_DIR/.github/workflows' 2>/dev/null | grep -q ."
 check "package.sh validates deb" grep -q 'dpkg-deb --contents' "$ROOT_DIR/scripts/package.sh"
+check "package.sh builds pacman pkg" grep -q 'build-pacman-pkg' "$ROOT_DIR/scripts/package.sh"
 
 # check-upstream.sh with mocked API responses (no network).
 mock="$(mktemp -d)"
@@ -80,6 +81,16 @@ EOF
       "bash '$ROOT_DIR/scripts/make-apt-repo.sh' '$apt_tmp/dist' '$apt_tmp/repo' >/dev/null && grep -q 'Filename: pool/main/o/omp/omp_1.2.3_aarch64.deb' '$apt_tmp/repo/dists/stable/main/binary-aarch64/Packages' && grep -q '^Suite: stable' '$apt_tmp/repo/dists/stable/Release' && test -s '$apt_tmp/repo/dists/stable/main/binary-aarch64/Packages.gz'"
     check "make-apt-repo accumulates pool" bash -c \
       "bash '$ROOT_DIR/scripts/make-apt-repo.sh' '$apt_tmp/dist' '$apt_tmp/repo' >/dev/null && grep -qc 'Package: omp' '$apt_tmp/repo/dists/stable/main/binary-aarch64/Packages'"
+    # Pacman package from a dummy payload: exact size, valid xz archive.
+    if command -v xz >/dev/null 2>&1; then
+      printf 'dummy-omp-payload-0123456789' >"$apt_tmp/omp-bin"
+      check "build-pacman-pkg valid archive + exact size" bash -c \
+        "OMP_VERSION=1.2.3 PKGREL=1 bash '$ROOT_DIR/scripts/build-pacman-pkg.sh' '$apt_tmp/omp-bin' '$apt_tmp/dist/omp-1.2.3-1-aarch64.pkg.tar.xz' >/dev/null && xz -t '$apt_tmp/dist/omp-1.2.3-1-aarch64.pkg.tar.xz' && tar -tJf '$apt_tmp/dist/omp-1.2.3-1-aarch64.pkg.tar.xz' | grep -qx 'data/data/com.termux/files/usr/bin/omp' && tar -xJOf '$apt_tmp/dist/omp-1.2.3-1-aarch64.pkg.tar.xz' .PKGINFO | grep -qx 'size = 28'"
+      check "make-repos builds apt+pacman, db hashes verify" bash -c \
+        "bash '$ROOT_DIR/scripts/make-repos.sh' '$apt_tmp/dist' '$apt_tmp/site' >/dev/null && python3 '$ROOT_DIR/tests/validate-repos.py' '$apt_tmp/site'"
+    else
+      echo "skip pacman pkg (no xz)"
+    fi
   else
     echo "skip make-apt-repo (dummy deb build failed)"
   fi

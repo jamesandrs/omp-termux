@@ -12,6 +12,13 @@ applied; anything else aborts the build.
 | `0004-vfs-at-eaccess-android.patch` | `crates/vfs/src/fs.rs`: define `AT_EACCESS` locally on Android | Bionic's `faccessat` honours `AT_EACCESS` (0x200) but the `libc` crate does not expose the constant for Android; first CI cross-compile failed in `omp-vfs` (issue #2). |
 | `0005-xfs-inotify-rm-watch-android.patch` | `crates/xfs/src/watch/inotify.rs`: cast watch descriptor with `as _` | Bionic/libc declares `inotify_rm_watch(fd, wd: u32)` on Android vs `i32` on Linux; CI failed in `omp-xfs` (issue #3). |
 
+| `0006-builtins-android-proc-rsync.patch` | `crates/builtins`: widen procfs snapshot gates to `any(linux, android)`; `mkfifoat` via `mknodat(S_IFIFO)` on Android; `getnameinfo` length cast | Android has /proc + pidfd like Linux but the snapshot impls were linux-gated while callers are unconditional (issue #5, 15 errors); bionic has no `mkfifoat`; its `getnameinfo` takes `usize` host length. |
+| `0007-natives-clipboard-android.patch` | `crates/natives`: gate `arboard` off Android; `clipboard_android.rs` reports unavailable | arboard has no Android backend (compile error in the crate itself). JS layer falls back to `termux-clipboard-*`. |
+
+| `0008-shell-android-proctree-tty.patch` | `crates/shell`: widen proctree/proc platform gates to Android; tty `VDSUSP`/`VSTATUS` excluded, `VSWTC`/`VDISABLE=0` included; `getnameinfo` cast | pidfd/procfs platform impls were linux-gated while callers are unconditional; bionic termios matches Linux here (no VDSUSP/VSTATUS, VSWTC present, `_POSIX_VDISABLE` is 0). |
+
+| `0009-natives-desktop-pty-android.patch` | `crates/natives`: Android `EscapeMonitor` is `Infallible`/none, `AxHandle::Unsupported` variant, PTY `TIOCSCTTY` ioctl cast | Desktop automation has no Android backend; the lease/ax types were empty on Android so matches/fields broke. PTY controlling-terminal ioctl takes `c_int` request on bionic like Linux. |
+
 Rust-side Android fixes land here too as the cross-compile surfaces them
 (`cfg(target_os = "linux")` gates that bionic can satisfy become
 `any(target_os = "linux", target_os = "android")`; desktop-only gates —

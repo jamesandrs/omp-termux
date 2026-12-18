@@ -1,5 +1,5 @@
 diff --git a/packages/natives/native/loader-state.js b/packages/natives/native/loader-state.js
-index 31f7eae..0641ebe 100644
+index 31f7eae..bac9b6d 100644
 --- a/packages/natives/native/loader-state.js
 +++ b/packages/natives/native/loader-state.js
 @@ -253,7 +253,7 @@ export function nativeCacheHolders(dir) {
@@ -11,14 +11,22 @@ index 31f7eae..0641ebe 100644
  		// dlopen closes its descriptor, but the file remains in the process's
  		// memory map until it exits. /proc escapes newline in mapped paths.
  		const prefix = `${fs.realpathSync(dir)}/`.replaceAll("\n", "\\012");
-@@ -785,7 +785,9 @@ function buildHelpMessage(ctx) {
+@@ -785,8 +785,16 @@ function buildHelpMessage(ctx) {
   * @param {{ nativeDir?: string; platform?: NodeJS.Platform | string; isCompiledBinary?: boolean; leafPackageDir?: string | null }} [overrides]
   */
  export function initLoaderContext(overrides = {}) {
 -	const platform = overrides.platform ?? process.platform;
+-	const platformTag = `${platform}-${process.arch}`;
 +	// omp-termux: Android (bionic) builds embed the addon under the
-+	// linux-arm64 tag; android Bun reports process.platform === "android".
-+	const platform = overrides.platform ?? (process.platform === "android" ? "linux" : process.platform);
- 	const platformTag = `${platform}-${process.arch}`;
++	// linux-arm64 tag. The embedded manifest's platformTag is
++	// authoritative in a compiled binary: process.platform/arch are
++	// bundle-time defines that can reflect the build host instead of
++	// the device (observed linux-x64 on an aarch64 phone).
++	const embeddedTag = !overrides.platform && embeddedAddon ? embeddedAddon.platformTag : null;
++	const platform =
++		overrides.platform ??
++		(embeddedTag ? embeddedTag.split("-")[0] : process.platform === "android" ? "linux" : process.platform);
++	const platformTag = embeddedTag ?? `${platform}-${process.arch}`;
  	const packageVersion = packageJson.version;
  	const nativeDir = overrides.nativeDir ?? path.join(import.meta.dir, "..", "native");
+ 	const execDir = path.dirname(process.execPath);

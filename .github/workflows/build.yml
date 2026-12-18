@@ -4,11 +4,13 @@
 # aarch64-linux-android with the NDK. See docs/architecture.md.
 name: Build omp-termux
 
+# Manual only: commits do not trigger builds (avoids Actions spam from
+# file-by-file pushes). Run via Actions tab > Build omp-termux > Run
+# workflow, or: gh workflow run build.yml --ref main
+# Release tags still build + publish automatically.
 on:
   push:
-    branches: [main]
     tags: ["v*-termux.*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:

@@ -42,19 +42,47 @@ Key choices:
 - **Same Bun version host/Android.** `Bun.build` emits bytecode; the
   embedded runtime must match. `scripts/lib/pins.sh` pins one version for
   both. (opencode-termux pins Android Bun 1.4.0 because 1.4.2 segfaulted on
-  bionic; oh-my-pi needs >= 1.4.4, so device validation of the pinned
-  version is a release gate — see porting-notes.)
+  bionic; oh-my-pi needs >= 1.4.4, pinned 1.4.4 is device-validated as of 2026-12-18.)
 - **Addon filed under `linux-arm64`.** Renaming the platform tag upstream
   would touch the loader, embed step, leaf-package naming, and update
-  machinery. Mapping `"android" -> "linux"` in the loader (patch 0001) is
-  one anchored hunk and keeps every other contract intact.
+  machinery. Patch 0001 makes the embedded manifest's `platformTag`
+  authoritative in the loader (bundle-time `process.platform`/`arch`
+  defines can reflect the build host — observed `linux-x64` on an
+  aarch64 phone), and patch 0010 passes `target:
+  bun-linux-arm64-android` alongside `executablePath` so those defines
+  bake correctly in the first place.
 - **Cross-compile in CI, not on device.** opencode-termux builds on-device
   because its TUI library needs grafting; omp's pieces cross-compile
   cleanly in principle (Rust + NDK, Bun template swap), so CI is the
   builder and the phone is the test target.
 - **No self-update.** Upstream `omp update` resolves `android-arm64` as
   unsupported and stops; that is the safe behavior. Updates ship as
-  omp-termux releases (tarball/`pkg`), never as a glibc binary swap.
+  omp-termux releases via `pkg upgrade omp`, never as a glibc binary swap.
+
+## Distribution: APT repo + auto-release
+
+- **One package source, apt only.** `scripts/make-apt-repo.sh` builds a
+  static APT repository (`pool/main/o/omp/*.deb`,
+  `dists/stable/main/binary-aarch64/Packages{,.gz}`,
+  `dists/stable/Release`) published to the `gh-pages` branch and served
+  at `https://jamesandrs.github.io/omp-termux`. The pool accumulates:
+  indices regenerate from every `.deb` ever published. There is **no
+  pacman package, by design** — apt/pkg (`.deb`) plus a release tarball
+  are the only artifacts. `.deb` archives are validated with
+  `dpkg-deb --info`/`--contents` at package time and again at repo
+  generation; a broken archive fails the build instead of shipping.
+- **Unsigned repo, `trusted=yes`.** No GPG key to manage on-device;
+  integrity comes from HTTPS plus per-package hashes in the Packages
+  index, which apt verifies.
+- **Installer** (`install.sh`) registers that single source and runs
+  `pkg install omp`; `--tarball` keeps the direct-download fallback.
+- **Daily auto-release**: the scheduled workflow runs
+  `scripts/check-upstream.sh` against `can1357/oh-my-pi` releases.
+  Newer upstream → bump `scripts/lib/pins.sh`, build, publish GitHub
+  release `v<ver>-termux.1`, update the APT repo, commit the pins bump.
+  Unchanged → exit before building. Patch drift → failure issue, no
+  release. Manual dispatch builds an artifact only; release tags build,
+  publish, and update the APT repo. Commits never trigger builds.
 
 ## Runtime contract
 

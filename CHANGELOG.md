@@ -14,11 +14,15 @@ Initial release. Device-validated on Termux (Android arm64).
   shell paths, Android platform branches, bionic libc fixes
   (`AT_EACCESS`, inotify, procfs, `mkfifoat`, `getnameinfo`, termios,
   PTY), clipboard/desktop gating, compile-target defines.
-- Packaging: Termux `.deb` (`omp`, aarch64) + release tarball +
-  `SHA256SUMS`; `.deb` validated with `dpkg-deb --info/--contents`
-  before shipping. apt/pkg only — no pacman package, by design.
-- One-command installer registering a single APT source
-  (`https://jamesandrs.github.io/omp-termux`), tarball fallback mode.
+- Packaging: Termux `.deb` (`omp`, aarch64, apt/pkg) +
+  `omp-<ver>-1-aarch64.pkg.tar.xz` (termux-pacman) + `SHA256SUMS`;
+  package-manager formats only. Both archives validated before
+  shipping (`dpkg-deb --info/--contents`; pacman `xz -t` + exact
+  `.PKGINFO` size).
+- One-command installer auto-detecting apt/pkg vs termux-pacman,
+  registering the matching repo on one GitHub Pages site
+  (`https://jamesandrs.github.io/omp-termux`), direct-download
+  fallback mode.
 - Daily scheduled workflow: auto-release when upstream oh-my-pi
-  publishes a newer version; APT repo on GitHub Pages accumulates all
-  published versions.
+  publishes a newer version; apt+pacman repos on GitHub Pages
+  accumulate all published versions.

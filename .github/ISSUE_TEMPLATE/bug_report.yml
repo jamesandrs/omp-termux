@@ -23,6 +23,6 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: omp version (`omp --version`), Android version, Termux version, install method (apt/pkg, .deb, tarball)
+      description: omp version (`omp --version`), Android version, Termux version, install method (apt/pkg, termux-pacman, direct .deb/.pkg.tar.xz)
     validations:
       required: true

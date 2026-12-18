@@ -46,15 +46,53 @@ optdepend = fd: fast file finding
 optdepend = termux-api: clipboard integration via Termux:API
 EOF
 
+cat >"$stage/.BUILDINFO" <<EOF
+format = 2
+pkgname = $PKG_NAME
+pkgbase = $PKG_NAME
+pkgver = $OMP_VERSION-$PKGREL
+pkgarch = aarch64
+packager = $MAINTAINER
+builddate = $builddate
+EOF
+
+# .MTREE (gzipped), matching official termux-pacman packages: libalpm uses
+# it for file integrity checks; a missing/wrong mtree is one of the ways a
+# hand-rolled package ends up rejected as an invalid archive.
+require_cmd gzip
+{
+  echo "#mtree"
+  echo "/set type=file uid=0 gid=0 mode=644"
+  for f in .BUILDINFO .PKGINFO; do
+    echo "./$f time=$builddate.0 size=$(stat -c%s "$stage/$f") md5digest=$(md5sum "$stage/$f" | cut -d' ' -f1) sha256digest=$(sha256sum "$stage/$f" | cut -d' ' -f1)"
+  done
+  d=""
+  IFS='/' read -ra parts <<<"$(dirname "$payload_rel")"
+  for p in "${parts[@]}"; do
+    d="${d:+$d/}$p"
+    echo "./$d time=$builddate.0 mode=755 type=dir"
+  done
+  echo "./$payload_rel time=$builddate.0 mode=755 size=$size_bytes md5digest=$(md5sum "$stage/$payload_rel" | cut -d' ' -f1) sha256digest=$(sha256sum "$stage/$payload_rel" | cut -d' ' -f1)"
+} | gzip -n >"$stage/.MTREE"
+
+chmod 644 "$stage/.BUILDINFO" "$stage/.MTREE" "$stage/.PKGINFO"
+find "$stage/data" -type d -exec chmod 755 {} +
 mkdir -p "$(dirname "$out")"
-# Deterministic-ish: sorted members, root ownership, fixed mtime.
+# Deterministic-ish: sorted members, root ownership, fixed mtime. Include
+# the data/ tree recursively so directory entries exist, exactly like
+# official termux-pacman packages (verified against termux-exec from
+# service.termux-pacman.dev, 2026-12-18).
 tar --sort=name --owner=0 --group=0 --numeric-owner \
-  --mtime="@$builddate" -cJf "$out" -C "$stage" .PKGINFO "$payload_rel"
+  --mtime="@$builddate" -cJf "$out" -C "$stage" .BUILDINFO .MTREE .PKGINFO data
 
 # --- validation gate: a broken archive must never ship ---
 xz -t "$out" || die "pacman package failed xz -t: $out"
 listing="$(tar -tJf "$out")"
-grep -qx '.PKGINFO' <<<"$listing" || die "pacman package missing .PKGINFO: $out"
+for m in .PKGINFO .BUILDINFO .MTREE data/ data/data/com.termux/files/usr/bin/; do
+  grep -qx "$m" <<<"$listing" || die "pacman package missing member $m: $out"
+done
+tar -xJOf "$out" .MTREE | gzip -dc | grep -q "sha256digest=$(sha256sum "$bin" | cut -d' ' -f1)" \
+  || die ".MTREE payload sha256 mismatch: $out"
 grep -qx "$payload_rel" <<<"$listing" \
   || die "pacman package missing payload $payload_rel: $out"
 pkginfo="$(tar -xJOf "$out" .PKGINFO)"

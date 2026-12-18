@@ -19,10 +19,18 @@ Termux-only overlay for oh-my-pi. Read `docs/architecture.md` and
   in `patches/README.md`.
 - **Generated output is not source**: `build/`, `dist/`, artifacts and
   packages are disposable; never commit them.
-- **Test locally before pushing**: GitHub Actions minutes are the maintainer's budget. Reproduce and verify fixes on the local cross toolchain (`cargo check -p omp-natives --target aarch64-linux-android` with NDK, patch series applied) before committing/pushing; CI is manual-dispatch only and confirms, it does not debug.
+- **Test locally before pushing**: GitHub Actions minutes are the maintainer's budget. Reproduce and verify fixes on the local cross toolchain (`cargo check -p omp-natives --target aarch64-linux-android` with NDK, patch series applied) before committing/pushing; CI confirms, it does not debug. Triggers are manual dispatch, release tags, and a daily upstream check — commits never build.
 - **Honest status**: `docs/porting-notes.md` distinguishes pipeline-ready
   from device-verified. Do not claim a subsystem works on Termux until it
-  has been observed on a device.
+  has been observed on a device. (19.8.2 device-validated 2026-12-18.)
+- **apt-only distribution**: single APT source on GitHub Pages
+  (`scripts/make-apt-repo.sh`, pool accumulates, `trusted=yes`) + release
+  tarball. **No pacman package, ever.** `.deb` must pass
+  `dpkg-deb --info`/`--contents` before shipping.
+- **Auto-release**: daily schedule checks `can1357/oh-my-pi`
+  (`scripts/check-upstream.sh`); newer upstream bumps pins, builds,
+  releases, updates the APT repo, commits the bump. Patch drift files an
+  issue and publishes nothing — never force a release past a failed patch.
 
 ## Commands
 

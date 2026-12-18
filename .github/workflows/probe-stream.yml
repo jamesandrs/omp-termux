@@ -1,0 +1,33 @@
+# Weekly drift check: is the pinned oh-my-pi commit behind the fork's HEAD?
+# Diagnostic only — bumping pins is a deliberate, reviewed change because
+# the patch series is anchored to the pinned tree.
+name: Probe upstream
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare pin vs upstream HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -a; . scripts/lib/pins.sh; set +a
+          head="$(git ls-remote "$OMP_REPO" HEAD | cut -f1)"
+          echo "pinned:   $OMP_COMMIT (omp $OMP_VERSION)"
+          echo "upstream: $head"
+          if [ "$head" != "$OMP_COMMIT" ]; then
+            gh issue create \
+              --title "Upstream drift: oh-my-pi moved past pin $OMP_VERSION" \
+              --body "Pinned \`$OMP_COMMIT\` (omp $OMP_VERSION); upstream HEAD is \`$head\`. Bump \`scripts/lib/pins.sh\` and rebase \`patches/\`." \
+              || true
+          fi

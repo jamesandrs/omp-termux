@@ -1,0 +1,102 @@
+# Build omp for Termux (android-arm64, bionic) and package it.
+# Cross-compile on ubuntu: host Bun bundles the JS, the official Android
+# Bun is the embedded runtime template, Rust natives build for
+# aarch64-linux-android with the NDK. See docs/architecture.md.
+name: Build omp-termux
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*-termux.*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load pins
+        run: |
+          set -a; . scripts/lib/pins.sh; set +a
+          {
+            echo "OMP_VERSION=$OMP_VERSION"
+            echo "BUN_VERSION=$BUN_VERSION"
+            echo "NDK_VERSION=$NDK_VERSION"
+            echo "ANDROID_API=$ANDROID_API"
+          } >> "$GITHUB_ENV"
+
+      - name: Install Bun (host, pinned)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Install Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: false
+
+      - name: Cache cargo registry + build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/oh-my-pi/target
+          key: cargo-android-${{ hashFiles('scripts/lib/pins.sh') }}
+          restore-keys: cargo-android-
+
+      - name: Build (fetch, patch, natives, compile, verify)
+        run: |
+          set -o pipefail
+          export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
+          ./scripts/build.sh 2>&1 | tee build.log
+
+      - name: Package (.deb + tarball + checksums)
+        run: ./scripts/package.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: omp-termux-${{ env.OMP_VERSION }}-aarch64
+          path: dist/
+          retention-days: 30
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+      # Diagnostic-first (opencode-termux style): a red build on main files
+      # an issue with the log tail so failures are readable without
+      # downloading artifacts. Never on PRs/forks.
+      - name: File failure issue (main/tags only)
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Build failed for ${GITHUB_SHA} (${GITHUB_REF})."
+            echo
+            echo '```'
+            tail -n 120 build.log 2>/dev/null || echo "(no build.log)"
+            echo '```'
+            echo
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > issue-body.md
+          gh issue create \
+            --title "CI build failure: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}" \
+            --body-file issue-body.md || true

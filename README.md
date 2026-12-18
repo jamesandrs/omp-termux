@@ -41,8 +41,9 @@ Known limitations (honest list, see `docs/porting-notes.md`):
 
 ## Install
 
-One command — registers the omp-termux APT repository as a single
-pkg/apt source and installs `omp`:
+One command — auto-detects apt/pkg vs termux-pacman, registers the
+omp-termux repository (one GitHub Pages site serving both formats)
+and installs `omp`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh
@@ -52,19 +53,30 @@ omp --version
 Upgrade later with:
 
 ```bash
-pkg upgrade omp
+pkg upgrade omp        # apt/pkg
+pacman -Syu omp        # termux-pacman
 ```
 
-The installer refuses to run outside Termux/aarch64. It writes exactly
-one source file, `$PREFIX/etc/apt/sources.list.d/omp-termux.list`:
+The installer refuses to run outside Termux/aarch64. For apt/pkg it
+writes exactly one source file,
+`$PREFIX/etc/apt/sources.list.d/omp-termux.list`:
 
 ```text
 deb [trusted=yes arch=aarch64] https://jamesandrs.github.io/omp-termux stable main
 ```
 
-(`trusted=yes`: the repo is unsigned; integrity comes from HTTPS plus
-the per-package hashes in the Packages index, which apt verifies.
-**apt/pkg only — there is no pacman package in this project, by design.**)
+For termux-pacman it appends one repo section to
+`$PREFIX/etc/pacman.conf`:
+
+```ini
+[omp-termux]
+SigLevel = Optional TrustAll
+Server = https://jamesandrs.github.io/omp-termux/pacman/$arch
+```
+
+(Both repos are unsigned — `trusted=yes` / `TrustAll`; integrity comes
+from HTTPS plus the per-package hashes in the repo indices, which the
+package manager verifies. Force a mode with `--apt` / `--pacman`.)
 
 Recommended Termux packages for full functionality:
 
@@ -77,11 +89,14 @@ pkg install git ripgrep fd termux-api
 From the [latest release](https://github.com/jamesandrs/omp-termux/releases/latest):
 
 ```bash
-# .deb (recommended; same package the APT repo serves)
+# apt/pkg
 pkg install ./omp_<version>_aarch64.deb
 
-# or the tarball fallback (no apt source registered)
-curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh -s -- --tarball
+# termux-pacman
+pacman -U ./omp-<version>-1-aarch64.pkg.tar.xz
+
+# or direct-download fallback (no repo registered, SHA-256 verified)
+curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh -s -- --direct
 ```
 
 Verify downloads against the release `SHA256SUMS`.
@@ -95,23 +110,24 @@ Verify downloads against the release `SHA256SUMS`.
 | Platform detection | `process.platform === "linux"` | patch series maps Android onto the linux paths where bionic behaves like Linux |
 | Shell paths | `/bin/sh`, `/bin`, `/usr/bin` | `$PREFIX/bin` first (Termux has no `/bin`) |
 | Clipboard | `arboard` (desktop) | gated off on Android; JS layer uses `termux-clipboard-*` |
-| Self-update | downloads glibc `linux-arm64` build | unsupported on purpose — update via `pkg upgrade omp` |
+| Self-update | downloads glibc `linux-arm64` build | unsupported on purpose — update via `pkg upgrade omp` / `pacman -Syu omp` |
 | Embeddings (`fastembed`/`onnxruntime-node`) | on-demand glibc install | not supported on Termux |
 
 Build focus is Termux only: one target (`android-arm64`), one package
-name (`omp`), no glibc/musl/proot variants, no pacman package.
+name (`omp`), no glibc/musl/proot variants. Package-manager formats
+only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 
 ## Releases & updates
 
 - A **daily scheduled workflow** checks `can1357/oh-my-pi` for a newer
   release. If one exists, it bumps the pins, builds, publishes a GitHub
-  release (`v<version>-termux.1`, with `.deb`, tarball, `SHA256SUMS`),
-  updates the APT repo on GitHub Pages, and commits the pins bump. If
+  release (`v<version>-termux.1`, with `.deb`, `.pkg.tar.xz`,
+  `SHA256SUMS`), updates both repos on GitHub Pages, and commits the pins bump. If
   upstream is unchanged, it exits without building. If the patch series
   no longer applies, it files an issue and publishes nothing.
 - Manual builds: Actions → **Build omp-termux** → Run workflow
   (artifact only). Commits never trigger builds.
-- Release tags `v<version>-termux.<n>` build + publish + update the APT repo.
+- Release tags `v<version>-termux.<n>` build + publish + update both repos.
 
 ## Build from source
 
@@ -122,7 +138,7 @@ CI (`.github/workflows/build.yml`) is the reference builder. Locally
 ```bash
 export ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/<version>
 make build        # fetch + patch + natives + compile + verify
-make package      # .deb + tarball + SHA256SUMS under dist/
+make package      # .deb + pacman pkg + SHA256SUMS under dist/
 make test         # shell unit tests (no upstream tree needed)
 ```
 
@@ -136,12 +152,12 @@ silent-skip a patch and ship a broken binary. See `CONTRIBUTING.md`.
 ```text
 patches/     Termux patch series applied to the pinned oh-my-pi tree
 scripts/     fetch, patch, build natives, compile, verify, package,
-             APT repo generation, upstream release check
+             apt+pacman repo generation, upstream release check
 tools/       device probe for bug reports
 docs/        architecture + porting notes (blocker matrix)
 tests/       shell unit tests
 .github/     CI build / auto-release + issue & PR templates
-install.sh   one-command installer (apt source, tarball fallback)
+install.sh   one-command installer (auto-detects apt/pacman, direct fallback)
 ```
 
 ## Credits / license

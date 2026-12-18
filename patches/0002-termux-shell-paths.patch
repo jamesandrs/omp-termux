@@ -1,0 +1,37 @@
+diff --git a/packages/coding-agent/src/config/resolve-config-value.ts b/packages/coding-agent/src/config/resolve-config-value.ts
+index c522331..7d24ed0 100644
+--- a/packages/coding-agent/src/config/resolve-config-value.ts
++++ b/packages/coding-agent/src/config/resolve-config-value.ts
+@@ -139,13 +139,15 @@ export async function runShellCommand(
+ 			return trimmed.length > 0 ? trimmed : undefined;
+ 		}
+ 
+-		const result = await ptree.exec(["/bin/sh", "-c", command], {
++		// omp-termux: no /bin/sh on Android; Termux sh lives under $PREFIX/bin.
++		const posixShell = process.env.PREFIX ? `${process.env.PREFIX}/bin/sh` : "/bin/sh";
++		const result = await ptree.exec([posixShell, "-c", command], {
+ 			cwd,
+ 			timeout: timeoutMs,
+ 			allowNonZero: true,
+ 			allowAbort: true,
+ 			detached: true,
+-			subreaper: process.platform === "linux",
++			subreaper: process.platform === "linux" || process.platform === "android",
+ 		});
+ 		if (!result.ok || result.exitError?.aborted) return undefined;
+ 		const trimmed = result.stdout.trim();
+diff --git a/packages/utils/src/procmgr.ts b/packages/utils/src/procmgr.ts
+index 7c54ead..92a6d24 100644
+--- a/packages/utils/src/procmgr.ts
++++ b/packages/utils/src/procmgr.ts
+@@ -115,7 +115,9 @@ export function resolveBasicShell(): string | undefined {
+ 	}
+ 
+ 	if (process.platform !== "win32") {
+-		const searchPaths = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
++		// omp-termux: Termux keeps shells under $PREFIX/bin; /bin does not exist.
++		const prefix = Bun.env.PREFIX;
++		const searchPaths = [...(prefix ? [`${prefix}/bin`] : []), "/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+ 		const candidates = ["bash", "sh"];
+ 
+ 		for (const name of candidates) {

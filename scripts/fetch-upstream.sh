@@ -18,10 +18,31 @@ if [[ -d "$SRC_DIR/.git" ]]; then
   rm -rf "$SRC_DIR"
 fi
 
+# CI cache restore recreates $SRC_DIR/target (cargo build cache) before
+# this clone runs, and git clone refuses a non-empty destination. Park
+# the cached target dir aside and restore it into the fresh clone.
+parked_target=""
+if [[ -d "$SRC_DIR" && ! -d "$SRC_DIR/.git" ]]; then
+  extra="$(find "$SRC_DIR" -mindepth 1 -maxdepth 1 ! -name target -print -quit)"
+  [[ -z "$extra" ]] || die "$SRC_DIR exists without .git and contains unexpected entry: $extra"
+  if [[ -d "$SRC_DIR/target" ]]; then
+    parked_target="$BUILD_DIR/.target-cache-parked"
+    rm -rf "$parked_target"
+    mv "$SRC_DIR/target" "$parked_target"
+    log "parked cached cargo target dir aside for clone"
+  fi
+  rmdir "$SRC_DIR"
+fi
+
 log "cloning $OMP_REPO @ $OMP_COMMIT"
 git clone --filter=blob:none --sparse --no-checkout "$OMP_REPO" "$SRC_DIR"
 git -C "$SRC_DIR" sparse-checkout set packages crates scripts patches docs
 git -C "$SRC_DIR" checkout --quiet "$OMP_COMMIT"
+
+if [[ -n "$parked_target" ]]; then
+  mv "$parked_target" "$SRC_DIR/target"
+  log "restored cached cargo target dir"
+fi
 
 actual="$(git -C "$SRC_DIR" rev-parse HEAD)"
 [[ "$actual" == "$OMP_COMMIT" ]] || die "checkout mismatch: got $actual want $OMP_COMMIT"

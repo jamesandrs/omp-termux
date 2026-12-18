@@ -5,7 +5,7 @@
 # oh-my-pi upstream (the maintainer's fork; override OMP_REPO/OMP_COMMIT to
 # build can1357/oh-my-pi or a newer tree).
 OMP_VERSION="${OMP_VERSION:-19.8.2}"
-OMP_REPO="${OMP_REPO:-https://github.com/jamesandrs/oh-my-pi.git}"
+OMP_REPO="${OMP_REPO:-https://github.com/can1357/oh-my-pi.git}"
 OMP_COMMIT="${OMP_COMMIT:-e3b95344b3f24c7bbe42c9e482b05419cd337a00}"
 
 # Bun: host compiler and Android runtime template MUST be the same version —

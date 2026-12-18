@@ -17,22 +17,25 @@ not been observed on a device.
 | Desktop automation | unavailable | X11/Wayland/AT-SPI; correctly excluded on Android. |
 | Clipboard (JS) | supported upstream | `termux-clipboard-get/set` when `TERMUX_VERSION` set; needs Termux:API app + `pkg install termux-api`. |
 | Grep/glob/edit/shell tools | working on device | Native Rust implementations, no external `rg`/`fd` download. Embedded bash engine avoids `/bin/bash` dependence. |
-| Self-update | intentionally unsupported | `android-arm64` is not an upstream release tag; update via `pkg upgrade omp` (APT repo). |
+| Self-update | intentionally unsupported | `android-arm64` is not an upstream release tag; update via `pkg upgrade omp` / `pacman -Syu omp`. |
 | Credential vault | patched | Treated as headless (patch 0003); credentials stay in omp's own store. |
 | PTY / TUI | **device-verified 2026-12-18** | TUI starts and runs on the reference device. Termux soft keyboard cannot send shift+tab (see opencode-termux notes); document keybind overrides as they surface. |
 
 ## Distribution
 
-apt/pkg only: `.deb` + APT repo on GitHub Pages (single source,
-`trusted=yes`, pool accumulates all versions) and a release tarball.
-**No pacman package, by design.** Daily scheduled workflow auto-releases
+Package-manager formats only: `.deb` (apt/pkg) + `.pkg.tar.xz`
+(termux-pacman), both repos on one GitHub Pages site, packages
+accumulate all versions, archives validated before shipping
+(`dpkg-deb --info/--contents`; pacman `xz -t` + exact `.PKGINFO` size).
+Daily scheduled workflow auto-releases
 new upstream oh-my-pi versions; patch drift files an issue and publishes
 nothing. See `docs/architecture.md`.
 
 ## Release gates
 
 1. CI build green; `verify-artifact.sh` passes (bionic, no glibc);
-   `.deb` passes `dpkg-deb --info`/`--contents`.
+   `.deb` passes `dpkg-deb --info`/`--contents`, pacman pkg passes
+   `xz -t` + `.PKGINFO` size gate.
 2. On-device (first release of a version line): `omp --version`, TUI
    starts, one real prompt round-trip, bash + file-edit tools work.
    19.8.2 passed 2026-12-18.

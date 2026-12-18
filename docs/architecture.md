@@ -34,7 +34,7 @@ scripts/build.sh
                        executablePath = Android Bun,
                        native = linux-arm64 (the staged bionic addon)
   verify-artifact.sh   aarch64 + /system/bin/linker64 + no glibc DT_NEEDED
-scripts/package.sh     .deb (aarch64, $PREFIX/bin/omp) + tarball + SHA256SUMS
+scripts/package.sh     .deb + .pkg.tar.xz (aarch64, $PREFIX/bin/omp) + SHA256SUMS
 ```
 
 Key choices:
@@ -57,32 +57,41 @@ Key choices:
   builder and the phone is the test target.
 - **No self-update.** Upstream `omp update` resolves `android-arm64` as
   unsupported and stops; that is the safe behavior. Updates ship as
-  omp-termux releases via `pkg upgrade omp`, never as a glibc binary swap.
+  omp-termux releases via `pkg upgrade omp` / `pacman -Syu omp`, never
+  as a glibc binary swap.
 
-## Distribution: APT repo + auto-release
+## Distribution: apt + pacman repos + auto-release
 
-- **One package source, apt only.** `scripts/make-apt-repo.sh` builds a
-  static APT repository (`pool/main/o/omp/*.deb`,
+- **One site, both package managers.** `scripts/make-repos.sh` builds
+  a static APT repository (`pool/main/o/omp/*.deb`,
   `dists/stable/main/binary-aarch64/Packages{,.gz}`,
-  `dists/stable/Release`) published to the `gh-pages` branch and served
-  at `https://jamesandrs.github.io/omp-termux`. The pool accumulates:
-  indices regenerate from every `.deb` ever published. There is **no
-  pacman package, by design** — apt/pkg (`.deb`) plus a release tarball
-  are the only artifacts. `.deb` archives are validated with
-  `dpkg-deb --info`/`--contents` at package time and again at repo
-  generation; a broken archive fails the build instead of shipping.
-- **Unsigned repo, `trusted=yes`.** No GPG key to manage on-device;
-  integrity comes from HTTPS plus per-package hashes in the Packages
-  index, which apt verifies.
-- **Installer** (`install.sh`) registers that single source and runs
-  `pkg install omp`; `--tarball` keeps the direct-download fallback.
+  `dists/stable/Release`) and a termux-pacman repository
+  (`pacman/aarch64/omp-<ver>-<rel>-aarch64.pkg.tar.xz` +
+  `omp-termux.db.tar.gz` sync db) into one tree published to the
+  `gh-pages` branch and served at
+  `https://jamesandrs.github.io/omp-termux`. Packages accumulate in
+  both: indices regenerate from every package ever published.
+  Package-manager formats only — no plain archive duplicating them.
+- **Archive validation gates.** `.deb` archives pass
+  `dpkg-deb --info`/`--contents`; pacman packages are built manually
+  (`scripts/build-pacman-pkg.sh`, payload at the termux-pacman absolute
+  path `data/data/com.termux/files/usr/bin/omp`, `.PKGINFO` `size` =
+  exact payload bytes) and pass `xz -t` + member/size checks. A broken
+  archive (the invalid-archive / disk-limit failure class) fails the
+  build instead of shipping.
+- **Unsigned repos.** apt uses `trusted=yes`, pacman
+  `SigLevel = Optional TrustAll`; no GPG key to manage on-device,
+  integrity from HTTPS plus per-package hashes in the indices.
+- **Installer** (`install.sh`) auto-detects termux-pacman vs apt/pkg,
+  registers the matching repo, and installs; `--direct` keeps the
+  SHA-256-verified direct-download fallback.
 - **Daily auto-release**: the scheduled workflow runs
   `scripts/check-upstream.sh` against `can1357/oh-my-pi` releases.
   Newer upstream → bump `scripts/lib/pins.sh`, build, publish GitHub
-  release `v<ver>-termux.1`, update the APT repo, commit the pins bump.
+  release `v<ver>-termux.1`, update both repos, commit the pins bump.
   Unchanged → exit before building. Patch drift → failure issue, no
   release. Manual dispatch builds an artifact only; release tags build,
-  publish, and update the APT repo. Commits never trigger builds.
+  publish, and update both repos. Commits never trigger builds.
 
 ## Runtime contract
 

@@ -1,24 +1,30 @@
-# Build omp for Termux (android-arm64, bionic) and package it.
+# Build omp for Termux (android-arm64, bionic), package it, and publish.
 # Cross-compile on ubuntu: host Bun bundles the JS, the official Android
 # Bun is the embedded runtime template, Rust natives build for
 # aarch64-linux-android with the NDK. See docs/architecture.md.
 name: Build omp-termux
 
-# Manual only: commits do not trigger builds (avoids Actions spam from
-# file-by-file pushes). Run via Actions tab > Build omp-termux > Run
-# workflow, or: gh workflow run build.yml --ref main
-# Release tags still build + publish automatically.
+# Triggers:
+# - workflow_dispatch: manual build (artifact only, no release)
+# - push tag v*-termux.*: build + GitHub release + repo publish
+# - schedule (daily): check can1357/oh-my-pi for a newer release; if one
+#   exists, bump pins, build, release v<ver>-termux.1, publish the
+#   apt+pacman repos, and commit the pins bump back to main. If upstream is unchanged
+#   the run exits before building (saves Actions minutes).
+# Commits to main never trigger builds.
 on:
   push:
     tags: ["v*-termux.*"]
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *" # daily 03:17 UTC
 
 permissions:
   contents: write
   issues: write
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: omp-termux-build
   cancel-in-progress: false
 
 jobs:
@@ -27,8 +33,48 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check upstream for a newer oh-my-pi release (scheduled runs)
+        id: upstream
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/check-upstream.sh
+
+      - name: Decide whether to build
+        id: decide
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && \
+             [ "${{ steps.upstream.outputs.update_available }}" != "true" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream unchanged; skipping build."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump pins to the new upstream release (scheduled runs)
+        if: steps.decide.outputs.build == 'true' && github.event_name == 'schedule'
+        env:
+          NEW_VERSION: ${{ steps.upstream.outputs.latest }}
+          NEW_COMMIT: ${{ steps.upstream.outputs.commit }}
+        run: |
+          set -euo pipefail
+          sed -i -E "s/OMP_VERSION:-[0-9]+\.[0-9]+\.[0-9]+/OMP_VERSION:-$NEW_VERSION/" scripts/lib/pins.sh
+          sed -i -E "s/OMP_COMMIT:-[0-9a-f]{40}/OMP_COMMIT:-$NEW_COMMIT/" scripts/lib/pins.sh
+          sed -i -E "s/PKGREL:-[0-9]+/PKGREL:-1/" scripts/lib/pins.sh
+          grep -E 'OMP_VERSION|OMP_COMMIT|PKGREL' scripts/lib/pins.sh
 
       - name: Load pins
+        if: steps.decide.outputs.build == 'true'
         run: |
           set -a; . scripts/lib/pins.sh; set +a
           {
@@ -36,14 +82,17 @@ jobs:
             echo "BUN_VERSION=$BUN_VERSION"
             echo "NDK_VERSION=$NDK_VERSION"
             echo "ANDROID_API=$ANDROID_API"
+            echo "PKGREL=$PKGREL"
           } >> "$GITHUB_ENV"
 
       - name: Install Bun (host, pinned)
+        if: steps.decide.outputs.build == 'true'
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
       - name: Install Android NDK
+        if: steps.decide.outputs.build == 'true'
         uses: nttld/setup-ndk@v1
         with:
           ndk-version: ${{ env.NDK_VERSION }}
@@ -55,6 +104,7 @@ jobs:
       # crates from scratch. Unique key per run + prefix restore keeps
       # the newest cache; GitHub evicts old ones LRU (10 GB repo cap).
       - name: Restore cargo registry + build cache
+        if: steps.decide.outputs.build == 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -68,13 +118,14 @@ jobs:
             cargo-android-
 
       - name: Build (fetch, patch, natives, compile, verify)
+        if: steps.decide.outputs.build == 'true'
         run: |
           set -o pipefail
           export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
           ./scripts/build.sh 2>&1 | tee build.log
 
       - name: Save cargo registry + build cache (even on failure)
-        if: always()
+        if: always() && steps.decide.outputs.build == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -84,33 +135,82 @@ jobs:
             build/oh-my-pi/target
           key: cargo-android-${{ hashFiles('scripts/lib/pins.sh') }}-${{ github.run_id }}
 
-      - name: Package (.deb + tarball + checksums)
+      - name: Package (.deb + pacman pkg + checksums)
+        if: steps.decide.outputs.build == 'true'
         run: ./scripts/package.sh
 
       - name: Upload artifacts
+        if: steps.decide.outputs.build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: omp-termux-${{ env.OMP_VERSION }}-aarch64
           path: dist/
           retention-days: 30
 
-      - name: Publish release (tags only)
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publish GitHub release (tag / scheduled auto-release)
+        if: steps.decide.outputs.build == 'true' && steps.decide.outputs.release == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.OMP_VERSION }}-termux.${{ env.PKGREL }}
+          name: omp ${{ env.OMP_VERSION }} for Termux (termux.${{ env.PKGREL }})
           files: dist/*
           generate_release_notes: true
 
-      # Diagnostic-first (opencode-termux style): a red build on main files
-      # an issue with the log tail so failures are readable without
-      # downloading artifacts. Never on PRs/forks.
-      - name: File failure issue (main/tags only)
-        if: failure() && github.event_name != 'pull_request'
+      # Publish/update the package repos on the gh-pages branch (served
+      # by GitHub Pages at https://jamesandrs.github.io/omp-termux):
+      # APT repo at the root, termux-pacman repo under pacman/aarch64/.
+      # Existing packages accumulate in both.
+      - name: Publish apt+pacman repos to gh-pages
+        if: steps.decide.outputs.build == 'true' && steps.decide.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$remote" gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "$remote" apt-site
+          else
+            mkdir apt-site
+            git -C apt-site init -q -b gh-pages
+            git -C apt-site remote add origin "$remote"
+          fi
+          ./scripts/make-repos.sh dist apt-site
+          cd apt-site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Repos unchanged."
+          else
+            git commit -q -m "repos: omp ${OMP_VERSION} (termux.${PKGREL})"
+            git push origin gh-pages
+          fi
+
+      - name: Commit pins bump back to main (scheduled runs)
+        if: steps.decide.outputs.build == 'true' && github.event_name == 'schedule'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/lib/pins.sh
+          if git diff --cached --quiet; then
+            echo "pins unchanged."
+          else
+            git commit -q -m "chore: bump oh-my-pi to ${OMP_VERSION} (auto-release)"
+            git push origin HEAD:main
+          fi
+
+      # Diagnostic-first: a red build files an issue with the log tail so
+      # failures are readable without downloading artifacts. This is also
+      # how a scheduled auto-release that hits patch drift surfaces:
+      # issue filed, no release published, pins not committed.
+      - name: File failure issue
+        if: failure() && steps.decide.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "Build failed for ${GITHUB_SHA} (${GITHUB_REF})."
+            echo "Build failed for ${GITHUB_SHA} (${GITHUB_REF}, event: ${GITHUB_EVENT_NAME})."
             echo
             echo '```'
             tail -n 120 build.log 2>/dev/null || echo "(no build.log)"

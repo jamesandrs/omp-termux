@@ -1,0 +1,28 @@
+name: Bug report
+description: omp fails to install, start, or misbehaves on Termux
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected, what happened instead. Include the full error/log if any.
+    validations:
+      required: true
+  - type: textarea
+    id: probe
+    attributes:
+      label: Device probe output
+      description: |
+        Run `curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/tools/probe-device.sh | bash`
+        and paste the output. Attach the relevant ~/.omp/logs/ file content too.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: omp version (`omp --version`), Android version, Termux version, install method (apt/pkg, .deb, tarball)
+    validations:
+      required: true

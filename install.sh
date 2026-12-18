@@ -3,27 +3,31 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh
 #
-# Primary mode (default): register the omp-termux APT repository as a
-# single pkg/apt source and install with pkg, so upgrades are just
-# `pkg upgrade omp`. There is exactly one source — apt only, no pacman
-# package exists in this project, by design.
+# Auto-detects the package manager: termux-pacman if pacman is set up,
+# otherwise apt/pkg. Either way exactly one repository is registered
+# (one GitHub Pages site serving both formats), so upgrades are just
+# `pkg upgrade omp` or `pacman -Syu omp`.
 #
-#   --tarball   fallback: download the release tarball, verify SHA-256,
-#               install $PREFIX/bin/omp directly (no apt source)
+#   --apt      force apt/pkg mode
+#   --pacman   force termux-pacman mode
+#   --direct   fallback: download the .deb / .pkg.tar.xz from the GitHub
+#              release, verify SHA-256, install the file directly
 #
-# Env: OMP_TERMUX_VERSION=<x.y.z>   pin a version (apt: omp=<version>)
-#      OMP_TERMUX_APT_REPO=<url>    override the APT repo base URL
-#      OMP_TERMUX_INSTALL_MODE=apt|tarball
+# Env: OMP_TERMUX_VERSION=<x.y.z>      pin a version
+#      OMP_TERMUX_REPO=<url>           override the repo site base URL
+#      OMP_TERMUX_INSTALL_MODE=auto|apt|pacman|direct
 set -eu
 
 REPO="jamesandrs/omp-termux"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-APT_REPO="${OMP_TERMUX_APT_REPO:-https://jamesandrs.github.io/omp-termux}"
-MODE="${OMP_TERMUX_INSTALL_MODE:-apt}"
+SITE="${OMP_TERMUX_REPO:-https://jamesandrs.github.io/omp-termux}"
+MODE="${OMP_TERMUX_INSTALL_MODE:-auto}"
 case "${1:-}" in
-  --tarball) MODE="tarball" ;;
-  --apt|"") ;;
-  *) printf 'Error: unknown argument: %s (want --apt or --tarball)\n' "$1" >&2; exit 1 ;;
+  --apt) MODE="apt" ;;
+  --pacman) MODE="pacman" ;;
+  --direct) MODE="direct" ;;
+  "") ;;
+  *) printf 'Error: unknown argument: %s (want --apt, --pacman or --direct)\n' "$1" >&2; exit 1 ;;
 esac
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -40,14 +44,22 @@ case "$(uname -m)" in
 esac
 [ -d "$PREFIX/bin" ] || die "Termux prefix not found: $PREFIX (is this Termux?)"
 
-if [ "$MODE" = "apt" ]; then
+# termux-pacman is set up when pacman exists and its config is present.
+have_pacman() {
+  command -v pacman >/dev/null 2>&1 && [ -f "$PREFIX/etc/pacman.conf" ]
+}
+if [ "$MODE" = "auto" ]; then
+  if have_pacman; then MODE="pacman"; else MODE="apt"; fi
+fi
+
+install_apt() {
   command -v pkg >/dev/null 2>&1 || die "pkg not found — is this Termux?"
   sources_dir="$PREFIX/etc/apt/sources.list.d"
   mkdir -p "$sources_dir"
   # trusted=yes: the repo is unsigned (no GPG key to manage on-device).
   # Integrity still comes from HTTPS transport plus the per-package
   # MD5/SHA256 hashes in the Packages index, which apt verifies.
-  printf 'deb [trusted=yes arch=aarch64] %s stable main\n' "$APT_REPO" \
+  printf 'deb [trusted=yes arch=aarch64] %s stable main\n' "$SITE" \
     > "$sources_dir/omp-termux.list"
   printf '==> apt source: %s\n' "$sources_dir/omp-termux.list"
   pkg update
@@ -56,7 +68,33 @@ if [ "$MODE" = "apt" ]; then
   else
     pkg install -y omp
   fi
-else
+  printf 'Upgrade later with: pkg upgrade omp\n'
+}
+
+install_pacman() {
+  have_pacman || die "termux-pacman not set up (no pacman / $PREFIX/etc/pacman.conf)"
+  conf="$PREFIX/etc/pacman.conf"
+  if grep -q '^\[omp-termux\]' "$conf"; then
+    printf '==> pacman repo already registered in %s\n' "$conf"
+  else
+    # SigLevel TrustAll: unsigned repo (see apt trusted=yes rationale);
+    # integrity from HTTPS + SHA256 in the sync db desc entries.
+    {
+      printf '\n[omp-termux]\n'
+      printf 'SigLevel = Optional TrustAll\n'
+      printf 'Server = %s/pacman/$arch\n' "$SITE"
+    } >> "$conf"
+    printf '==> pacman repo registered in %s\n' "$conf"
+  fi
+  if [ -n "${OMP_TERMUX_VERSION:-}" ]; then
+    pacman -Sy --noconfirm "omp=$OMP_TERMUX_VERSION-1"
+  else
+    pacman -Sy --noconfirm omp
+  fi
+  printf 'Upgrade later with: pacman -Syu omp\n'
+}
+
+install_direct() {
   command -v curl >/dev/null 2>&1 || die "curl is required: pkg install curl"
   version="${OMP_TERMUX_VERSION:-}"
   if [ -z "$version" ]; then
@@ -68,7 +106,11 @@ else
     version="${version%-termux.*}"
     [ -n "$version" ] && [ "$version" != "$tag" ] || die "unexpected release tag: $tag"
   fi
-  asset="omp-termux_${version}_aarch64.tar.gz"
+  if have_pacman; then
+    asset="omp-${version}-1-aarch64.pkg.tar.xz"
+  else
+    asset="omp_${version}_aarch64.deb"
+  fi
   base="https://github.com/$REPO/releases/download/v${version}-termux.1"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
@@ -81,13 +123,21 @@ else
   [ -n "$expected" ] || die "$asset not listed in SHA256SUMS"
   actual="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"
   [ "$actual" = "$expected" ] || die "SHA-256 mismatch for $asset (want $expected, got $actual)"
-  tar -xzf "$tmp/$asset" -C "$tmp"
-  [ -f "$tmp/bin/omp" ] || die "release tarball has no bin/omp"
-  install -m755 "$tmp/bin/omp" "$PREFIX/bin/omp"
-  printf '==> installed: %s\n' "$PREFIX/bin/omp"
-fi
+  if have_pacman; then
+    pacman -U --noconfirm "$tmp/$asset"
+  else
+    pkg install -y "$tmp/$asset"
+  fi
+  printf '==> installed from %s\n' "$asset"
+}
+
+case "$MODE" in
+  apt) install_apt ;;
+  pacman) install_pacman ;;
+  direct) install_direct ;;
+  *) die "unknown install mode: $MODE (want auto, apt, pacman or direct)" ;;
+esac
 
 "$PREFIX/bin/omp" --version \
   || die "installed omp failed to run — please report with tools/probe-device.sh output"
 printf 'Recommended: pkg install git ripgrep fd termux-api\n'
-printf 'Upgrade later with: pkg upgrade omp\n'

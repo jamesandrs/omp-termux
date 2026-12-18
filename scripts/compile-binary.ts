@@ -32,6 +32,10 @@ await compileCodingAgent({
 	outfile,
 	native: { platform: "linux", arch: "arm64" },
 	executablePath: androidBun,
+	// Drives process.platform/arch defines in the bundle (patch 0010
+	// makes target compose with executablePath). Without it they bake
+	// as the build host's linux-x64 and the loader misses the addon.
+	target: "bun-linux-arm64-android" as never,
 	minifyIdentifiers: true,
 });
 

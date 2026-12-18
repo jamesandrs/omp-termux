@@ -6,10 +6,11 @@ name: Build omp-termux
 
 # Triggers:
 # - workflow_dispatch: manual build (artifact only, no release)
-# - push tag v*-termux.*: build + GitHub release + repo publish
+# - push tag v*-termux.*: build + GitHub release (repo indices as assets)
 # - schedule (daily): check can1357/oh-my-pi for a newer release; if one
 #   exists, bump pins, build, release v<ver>-termux.1, publish the
-#   apt+pacman repos, and commit the pins bump back to main. If upstream is unchanged
+#   apt+pacman repo indices as release assets, and commit the pins bump
+#   back to main. If upstream is unchanged
 #   the run exits before building (saves Actions minutes).
 # Commits to main never trigger builds.
 on:
@@ -144,6 +145,14 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         run: ./scripts/package.sh
 
+      # Flat apt + pacman repo indices into dist/, shipped as release
+      # assets next to the packages and served via
+      # releases/latest/download (packages exceed GitHub's 100 MB git
+      # file limit, so gh-pages hosting is impossible).
+      - name: Generate repo indices (apt flat + pacman db)
+        if: steps.decide.outputs.build == 'true'
+        run: ./scripts/make-repos.sh dist
+
       - name: Upload artifacts
         if: steps.decide.outputs.build == 'true'
         uses: actions/upload-artifact@v4
@@ -160,36 +169,6 @@ jobs:
           name: omp ${{ env.OMP_VERSION }} for Termux (termux.${{ env.PKGREL }})
           files: dist/*
           generate_release_notes: true
-
-      # Publish/update the package repos on the gh-pages branch (served
-      # by GitHub Pages at https://jamesandrs.github.io/omp-termux):
-      # APT repo at the root, termux-pacman repo under pacman/aarch64/.
-      # Existing packages accumulate in both.
-      - name: Publish apt+pacman repos to gh-pages
-        if: steps.decide.outputs.build == 'true' && steps.decide.outputs.release == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git ls-remote --exit-code --heads "$remote" gh-pages >/dev/null 2>&1; then
-            git clone --depth 1 --branch gh-pages "$remote" apt-site
-          else
-            mkdir apt-site
-            git -C apt-site init -q -b gh-pages
-            git -C apt-site remote add origin "$remote"
-          fi
-          ./scripts/make-repos.sh dist apt-site
-          cd apt-site
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Repos unchanged."
-          else
-            git commit -q -m "repos: omp ${OMP_VERSION} (termux.${PKGREL})"
-            git push origin gh-pages
-          fi
 
       - name: Commit pins bump back to main (scheduled runs)
         if: steps.decide.outputs.build == 'true' && github.event_name == 'schedule'

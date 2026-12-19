@@ -119,7 +119,8 @@ only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 
 ## Releases & updates
 
-- A **daily scheduled workflow** checks `can1357/oh-my-pi` for a newer
+- A **daily scheduled workflow** (00:00 UTC) checks `can1357/oh-my-pi`
+  for a newer
   release. If one exists, it bumps the pins, builds, publishes a GitHub
   release (`v<version>-termux.1`, with `.deb`, `.pkg.tar.xz`,
   `SHA256SUMS`, plus the apt/pacman repo indices as release assets),

@@ -92,7 +92,7 @@ Key choices:
 - **Installer** (`install.sh`) auto-detects termux-pacman vs apt/pkg,
   registers the matching repo, and installs; `--direct` keeps the
   SHA-256-verified direct-download fallback.
-- **Daily auto-release**: the scheduled workflow runs
+- **Daily auto-release**: the scheduled workflow runs at 00:00 UTC
   `scripts/check-upstream.sh` against `can1357/oh-my-pi` releases.
   Newer upstream → bump `scripts/lib/pins.sh`, build, publish GitHub
   release `v<ver>-termux.1`, update both repos, commit the pins bump.

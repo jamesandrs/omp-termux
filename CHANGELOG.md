@@ -20,6 +20,7 @@ All notable omp-termux releases. Versions track upstream oh-my-pi;
   (`releases/latest/download`, unlimited download bandwidth).
   Installer uses `apt` (not `pkg`) and automatically installs the
   recommended tools: git, ripgrep, fd, termux-api.
+- Daily upstream check moved to 00:00 UTC (was 03:17 UTC).
   NDK r27c → r30 (current LTS), Node pinned to the LTS line
   (`lts/*`, Node 26) in CI.
 

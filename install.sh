@@ -17,6 +17,10 @@
 #   --pacman   force termux-pacman mode
 #   --direct   fallback: download the .deb / .pkg.tar.xz from the GitHub
 #              release, verify SHA-256, install the file directly
+#   --browser  also install Chromium from the Termux x11 repo (~670 MB)
+#              so omp's browser tool works; combinable with the above.
+#              Apt mode only (x11-repo is an apt repo package).
+#              Equivalent: OMP_TERMUX_BROWSER=1
 #
 # Env: OMP_TERMUX_VERSION=<x.y.z>      pin a version
 #      OMP_TERMUX_REPO=<url>           override the repo base URL
@@ -29,13 +33,16 @@ SITE="${OMP_TERMUX_REPO:-https://github.com/jamesandrs/omp-termux/releases/lates
 MODE="${OMP_TERMUX_INSTALL_MODE:-auto}"
 # Recommended tools omp shells out to; installed automatically.
 EXTRAS="git ripgrep fd termux-api"
-case "${1:-}" in
-  --apt) MODE="apt" ;;
-  --pacman) MODE="pacman" ;;
-  --direct) MODE="direct" ;;
-  "") ;;
-  *) printf 'Error: unknown argument: %s (want --apt, --pacman or --direct)\n' "$1" >&2; exit 1 ;;
-esac
+BROWSER="${OMP_TERMUX_BROWSER:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --apt) MODE="apt" ;;
+    --pacman) MODE="pacman" ;;
+    --direct) MODE="direct" ;;
+    --browser) BROWSER=1 ;;
+    *) printf 'Error: unknown argument: %s (want --apt, --pacman, --direct or --browser)\n' "$arg" >&2; exit 1 ;;
+  esac
+done
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
@@ -150,6 +157,17 @@ case "$MODE" in
   direct) install_direct ;;
   *) die "unknown install mode: $MODE (want auto, apt, pacman or direct)" ;;
 esac
+
+if [ "$BROWSER" = "1" ]; then
+  if have_pacman && [ "$MODE" != "apt" ]; then
+    die "--browser needs apt (x11-repo is an apt repo package); rerun with --apt --browser, or install Chromium manually"
+  fi
+  printf '==> installing Chromium from the Termux x11 repo (~670 MB)\n'
+  apt install -y x11-repo
+  apt update
+  apt install -y chromium
+  printf 'Browser tool ready: omp auto-detects %s/bin/chromium\n' "$PREFIX"
+fi
 
 "$PREFIX/bin/omp" --version \
   || die "installed omp failed to run — please report with tools/probe-device.sh output"

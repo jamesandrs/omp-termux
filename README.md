@@ -39,7 +39,8 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   (`apt install x11-repo && apt update && apt install chromium`, ~670 MB)
   and omp auto-detects `$PREFIX/bin/chromium` (patch 0011). Headless
   needs no X server; headed mode needs Termux:X11 running.
-  `PUPPETEER_EXECUTABLE_PATH` overrides detection.
+  `PUPPETEER_EXECUTABLE_PATH` overrides detection. Installer shortcut:
+  `curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --browser`
 - Self-update is intentionally unsupported — update via `pkg` (below),
   never via a glibc binary swap.
 

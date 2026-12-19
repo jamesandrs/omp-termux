@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping omp run on Termux. A few house rules keep this repo
+Thanks for helping [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`) run on Termux. A few house rules keep this repo
 sane and the maintainer's GitHub Actions budget intact:
 
 ## Ground rules

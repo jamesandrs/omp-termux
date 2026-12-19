@@ -1,6 +1,6 @@
 # Patch series
 
-Applied in filename order to the pinned oh-my-pi tree (`scripts/lib/pins.sh`)
+Applied in filename order to the pinned [oh-my-pi](https://github.com/can1357/oh-my-pi) tree (`scripts/lib/pins.sh`)
 by `scripts/apply-patches.sh`. Every patch must apply cleanly or already be
 applied; anything else aborts the build.
 

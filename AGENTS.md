@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Termux-only overlay for oh-my-pi. Read `docs/architecture.md` and
+Termux-only overlay for [oh-my-pi](https://github.com/can1357/oh-my-pi). Read `docs/architecture.md` and
 `docs/porting-notes.md` before changing the build.
 
 ## Rules
@@ -34,7 +34,7 @@ Termux-only overlay for oh-my-pi. Read `docs/architecture.md` and
   `dpkg-deb --info`/`--contents`; pacman pkg must pass `xz -t` with
   `.PKGINFO` size = exact payload bytes, payload at
   `data/data/com.termux/files/usr/bin/omp`.
-- **Auto-release**: daily schedule checks `can1357/oh-my-pi`
+- **Auto-release**: daily schedule checks [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi)
   (`scripts/check-upstream.sh`); newer upstream bumps pins, builds,
   releases, updates both repos, commits the bump. Patch drift fails the
   run and publishes nothing (no issue opened) — never force a release past a failed patch.

@@ -13,9 +13,9 @@ Upstream `omp` ships `linux-arm64` binaries linked against glibc. Termux
 runs on Android's bionic libc, has no `/bin`, `/usr`, or glibc loader, so
 the official binary cannot start there. This repo is a patch + build
 overlay: it fetches a pinned oh-my-pi tree from upstream
-`can1357/oh-my-pi`, applies a small Termux patch series, cross-compiles
+[`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi), applies a small Termux patch series, cross-compiles
 the Rust native addon for `aarch64-linux-android`, and compiles the CLI
-with the official Android (bionic) Bun as the embedded runtime.
+with the official Android (bionic) [Bun](https://github.com/oven-sh/bun) as the embedded runtime.
 
 ## Status
 
@@ -124,7 +124,7 @@ only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 
 ## Releases & updates
 
-- A **daily scheduled workflow** (00:00 UTC) checks `can1357/oh-my-pi`
+- A **daily scheduled workflow** (00:00 UTC) checks [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi)
   for a newer
   release. If one exists, it bumps the pins, builds, publishes a GitHub
   release (`v<version>-termux.1`, with `.deb`, `.pkg.tar.xz`,
@@ -173,6 +173,6 @@ install.sh   one-command installer (auto-detects apt/pacman, direct fallback)
 
 ## Credits / license
 
-oh-my-pi is MIT-licensed by Stencil Labs, Inc.; this overlay is MIT too
-(see `LICENSE`). Build approach follows opencode-termux's native bionic
-line. Not affiliated with the oh-my-pi or Termux projects.
+[oh-my-pi](https://github.com/can1357/oh-my-pi) is MIT-licensed by Stencil Labs, Inc.; this overlay is MIT too
+(see `LICENSE`). Build approach follows [opencode-termux](https://github.com/Hope2333/opencode-termux)'s native bionic
+line. Not affiliated with the [oh-my-pi](https://github.com/can1357/oh-my-pi) or Termux projects.

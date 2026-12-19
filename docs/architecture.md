@@ -1,7 +1,7 @@
 # Architecture
 
-omp-termux is a patch + build overlay on oh-my-pi, in the shape of
-opencode-termux's native bionic line: one target (Android arm64), native
+omp-termux is a patch + build overlay on [oh-my-pi](https://github.com/can1357/oh-my-pi), in the shape of
+[opencode-termux](https://github.com/Hope2333/opencode-termux)'s native bionic line: one target (Android arm64), native
 bionic runtime, zero glibc, fail-loud patching, Termux packaging.
 
 ## Why upstream omp cannot run on Termux
@@ -93,7 +93,7 @@ Key choices:
   registers the matching repo, and installs; `--direct` keeps the
   SHA-256-verified direct-download fallback.
 - **Daily auto-release**: the scheduled workflow runs at 00:00 UTC
-  `scripts/check-upstream.sh` against `can1357/oh-my-pi` releases.
+  `scripts/check-upstream.sh` against [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) releases.
   Newer upstream → bump `scripts/lib/pins.sh`, build, publish GitHub
   release `v<ver>-termux.1`, update both repos, commit the pins bump.
   Unchanged → exit before building. Patch drift → failed run, no

@@ -1,12 +1,12 @@
 # Porting notes — blocker matrix
 
-State of each oh-my-pi subsystem on Termux (Android arm64, bionic).
+State of each [oh-my-pi](https://github.com/can1357/oh-my-pi) subsystem on Termux (Android arm64, bionic).
 Update this file as CI/device results land; do not claim support that has
 not been observed on a device.
 
 | Area | Status | Notes |
 |---|---|---|
-| JS runtime (Bun) | **device-verified 2026-12-18** | Official `bun-linux-aarch64-android` 1.4.4 as compile template; TUI starts and runs on the reference device. (opencode-termux #23 class — Bun 1.4.2 bionic segfault — not observed on 1.4.4.) |
+| JS runtime (Bun) | **device-verified 2026-12-18** | Official `bun-linux-aarch64-android` 1.4.4 as compile template; TUI starts and runs on the reference device. ([opencode-termux](https://github.com/Hope2333/opencode-termux) #23 class — Bun 1.4.2 bionic segfault — not observed on 1.4.4.) |
 | Rust natives compile | **device-verified 2026-12-18** | Full `omp-natives` cross-compile + link for `aarch64-linux-android` (NDK clang, profile `ci`) green in CI and running on device. Local `cargo check` gate before any push. |
 | Rust `cfg(target_os = "linux")` | covered for 19.8.2 | Compile-driven audit done via local cross-check: procfs/pidfd/inotify/PTY/termios gates widened to `any(linux, android)` (patches 0004–0006, 0008); desktop-only gates (X11/Wayland/D-Bus/AT-SPI) stay linux-only. New upstream versions may surface more; the daily auto-release fails loud instead of shipping (no issue opened). |
 | `arboard` clipboard (Rust) | gated off (patch 0007) | No Android backend; native clipboard reports unavailable and the JS `termux-clipboard-*` path engages. |
@@ -19,7 +19,7 @@ not been observed on a device.
 | Grep/glob/edit/shell tools | working on device | Native Rust implementations, no external `rg`/`fd` download. Embedded bash engine avoids `/bin/bash` dependence. |
 | Self-update | intentionally unsupported | `android-arm64` is not an upstream release tag; update via `apt upgrade omp` / `pacman -Syu omp`. |
 | Credential vault | patched | Treated as headless (patch 0003); credentials stay in omp's own store. |
-| PTY / TUI | **device-verified 2026-12-18** | TUI starts and runs on the reference device. Termux soft keyboard cannot send shift+tab (see opencode-termux notes); document keybind overrides as they surface. |
+| PTY / TUI | **device-verified 2026-12-18** | TUI starts and runs on the reference device. Termux soft keyboard cannot send shift+tab (see [opencode-termux](https://github.com/Hope2333/opencode-termux) notes); document keybind overrides as they surface. |
 
 ## Distribution
 
@@ -31,7 +31,7 @@ limit and Pages bandwidth is soft-capped; Pages hosts only the
 installer), archives validated before shipping
 (`dpkg-deb --info/--contents`; pacman `xz -t` + exact `.PKGINFO` size).
 Daily scheduled workflow auto-releases
-new upstream oh-my-pi versions; patch drift fails the run and publishes
+new upstream [oh-my-pi](https://github.com/can1357/oh-my-pi) versions; patch drift fails the run and publishes
 nothing (no issue opened). See `docs/architecture.md`.
 
 ## Release gates

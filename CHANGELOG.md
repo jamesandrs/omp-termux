@@ -1,6 +1,6 @@
 # Changelog
 
-All notable omp-termux releases. Versions track upstream oh-my-pi;
+All notable omp-termux releases. Versions track upstream [oh-my-pi](https://github.com/can1357/oh-my-pi);
 `-termux.<n>` is the packaging revision.
 
 ## 19.8.4-termux.1 — 2026-12-19

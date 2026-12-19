@@ -33,7 +33,7 @@ cat > "$site_dir/index.html" <<EOF
 </head>
 <body>
 <h1>omp-termux</h1>
-<p>oh-my-pi (<code>omp</code>) for Termux on Android arm64 — native
+<p><a href="https://github.com/can1357/oh-my-pi">oh-my-pi</a> (<code>omp</code>) for Termux on Android arm64 — native
 bionic build, apt/pkg and termux-pacman packages, auto-updates with
 upstream. Current release: <strong>${version}-termux.${pkgrel}</strong>.</p>
 <h2>Install</h2>

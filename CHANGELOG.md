@@ -3,7 +3,10 @@
 All notable omp-termux releases. Versions track upstream oh-my-pi;
 `-termux.<n>` is the packaging revision.
 
-## Unreleased
+## 19.8.4-termux.1 — 2026-12-19
+
+- oh-my-pi 19.8.4 (upstream `8894f6f`); 11-patch series applies cleanly.
+- Browser tool: auto-detect Termux x11 Chromium (patch 0011).
 
 - CI/release workflow overhaul: plan → build → publish jobs (only the
   publish job holds a write token; the build job that runs upstream

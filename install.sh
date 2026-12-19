@@ -4,14 +4,16 @@
 #   curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh
 #
 # Auto-detects the package manager: termux-pacman if pacman is set up,
-# otherwise apt/pkg. Either way exactly one repository is registered:
+# otherwise apt. Either way exactly one repository is registered, and
+# the recommended tools (git, ripgrep, fd, termux-api) are installed
+# automatically alongside omp:
 # the flat apt/pacman repo served as GitHub Release assets via
 # releases/latest/download (indices and packages together, unlimited
 # download bandwidth; GitHub Pages hosts only this installer), so
 # upgrades are just
-# `pkg upgrade omp` or `pacman -Syu omp`.
+# `apt upgrade omp` or `pacman -Syu omp`.
 #
-#   --apt      force apt/pkg mode
+#   --apt      force apt mode
 #   --pacman   force termux-pacman mode
 #   --direct   fallback: download the .deb / .pkg.tar.xz from the GitHub
 #              release, verify SHA-256, install the file directly
@@ -25,6 +27,8 @@ REPO="jamesandrs/omp-termux"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 SITE="${OMP_TERMUX_REPO:-https://github.com/jamesandrs/omp-termux/releases/latest/download}"
 MODE="${OMP_TERMUX_INSTALL_MODE:-auto}"
+# Recommended tools omp shells out to; installed automatically.
+EXTRAS="git ripgrep fd termux-api"
 case "${1:-}" in
   --apt) MODE="apt" ;;
   --pacman) MODE="pacman" ;;
@@ -56,7 +60,7 @@ if [ "$MODE" = "auto" ]; then
 fi
 
 install_apt() {
-  command -v pkg >/dev/null 2>&1 || die "pkg not found — is this Termux?"
+  command -v apt >/dev/null 2>&1 || die "apt not found — is this Termux?"
   sources_dir="$PREFIX/etc/apt/sources.list.d"
   mkdir -p "$sources_dir"
   # trusted=yes: the repo is unsigned (no GPG key to manage on-device).
@@ -65,13 +69,14 @@ install_apt() {
   printf 'deb [trusted=yes arch=aarch64] %s/ ./\n' "$SITE" \
     > "$sources_dir/omp-termux.list"
   printf '==> apt source: %s\n' "$sources_dir/omp-termux.list"
-  pkg update
+  apt update
+  # shellcheck disable=SC2086 # EXTRAS is a fixed word list
   if [ -n "${OMP_TERMUX_VERSION:-}" ]; then
-    pkg install -y "omp=$OMP_TERMUX_VERSION"
+    apt install -y "omp=$OMP_TERMUX_VERSION" $EXTRAS
   else
-    pkg install -y omp
+    apt install -y omp $EXTRAS
   fi
-  printf 'Upgrade later with: pkg upgrade omp\n'
+  printf 'Upgrade later with: apt upgrade omp\n'
 }
 
 install_pacman() {
@@ -89,16 +94,17 @@ install_pacman() {
     } >> "$conf"
     printf '==> pacman repo registered in %s\n' "$conf"
   fi
+  # shellcheck disable=SC2086 # EXTRAS is a fixed word list
   if [ -n "${OMP_TERMUX_VERSION:-}" ]; then
-    pacman -Sy --noconfirm "omp=$OMP_TERMUX_VERSION-1"
+    pacman -Sy --noconfirm "omp=$OMP_TERMUX_VERSION-1" $EXTRAS
   else
-    pacman -Sy --noconfirm omp
+    pacman -Sy --noconfirm omp $EXTRAS
   fi
   printf 'Upgrade later with: pacman -Syu omp\n'
 }
 
 install_direct() {
-  command -v curl >/dev/null 2>&1 || die "curl is required: pkg install curl"
+  command -v curl >/dev/null 2>&1 || die "curl is required: apt install curl"
   version="${OMP_TERMUX_VERSION:-}"
   if [ -z "$version" ]; then
     latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
@@ -126,10 +132,14 @@ install_direct() {
   [ -n "$expected" ] || die "$asset not listed in SHA256SUMS"
   actual="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"
   [ "$actual" = "$expected" ] || die "SHA-256 mismatch for $asset (want $expected, got $actual)"
+  # shellcheck disable=SC2086 # EXTRAS is a fixed word list
   if have_pacman; then
     pacman -U --noconfirm "$tmp/$asset"
+    pacman -Sy --noconfirm $EXTRAS
   else
-    pkg install -y "$tmp/$asset"
+    apt install -y "$tmp/$asset"
+    apt update
+    apt install -y $EXTRAS
   fi
   printf '==> installed from %s\n' "$asset"
 }
@@ -143,4 +153,4 @@ esac
 
 "$PREFIX/bin/omp" --version \
   || die "installed omp failed to run — please report with tools/probe-device.sh output"
-printf 'Recommended: pkg install git ripgrep fd termux-api\n'
+printf 'Installed recommended tools: %s\n' "$EXTRAS"

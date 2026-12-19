@@ -34,14 +34,14 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   sherpa-onnx) fetch glibc bindings upstream — **not supported** on Termux.
 - Desktop automation (X11/Wayland/AT-SPI) is unavailable on Android.
 - Native clipboard is gated off; clipboard works via Termux:API
-  (`termux-clipboard-get/set`, needs the Termux:API app + `pkg install termux-api`).
+  (`termux-clipboard-get/set`, needs the Termux:API app + `apt install termux-api`).
 - Browser tool has no desktop Chrome on Termux; expect degraded behavior.
 - Self-update is intentionally unsupported — update via `pkg` (below),
   never via a glibc binary swap.
 
 ## Install
 
-One command — auto-detects apt/pkg vs termux-pacman, registers the
+One command — auto-detects apt vs termux-pacman, registers the
 omp-termux repository (flat apt/pacman repo served from GitHub
 Releases, both formats; installer hosted on
 [GitHub Pages](https://jamesandrs.github.io/omp-termux))
@@ -55,11 +55,11 @@ omp --version
 Upgrade later with:
 
 ```bash
-pkg upgrade omp        # apt/pkg
+apt upgrade omp        # apt
 pacman -Syu omp        # termux-pacman
 ```
 
-The installer refuses to run outside Termux/aarch64. For apt/pkg it
+The installer refuses to run outside Termux/aarch64. For apt it
 writes exactly one source file,
 `$PREFIX/etc/apt/sources.list.d/omp-termux.list`:
 
@@ -80,19 +80,17 @@ Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
 from HTTPS plus the per-package hashes in the repo indices, which the
 package manager verifies. Force a mode with `--apt` / `--pacman`.)
 
-Recommended Termux packages for full functionality:
-
-```bash
-pkg install git ripgrep fd termux-api
-```
+The installer also automatically installs the recommended Termux
+packages for full functionality: `git`, `ripgrep`, `fd`, `termux-api`
+(`apt install git ripgrep fd termux-api`).
 
 ### Manual install
 
 From the [latest release](https://github.com/jamesandrs/omp-termux/releases/latest):
 
 ```bash
-# apt/pkg
-pkg install ./omp_<version>_aarch64.deb
+# apt
+apt install ./omp_<version>_aarch64.deb
 
 # termux-pacman
 pacman -U ./omp-<version>-1-aarch64.pkg.tar.xz
@@ -112,7 +110,7 @@ Verify downloads against the release `SHA256SUMS`.
 | Platform detection | `process.platform === "linux"` | patch series maps Android onto the linux paths where bionic behaves like Linux |
 | Shell paths | `/bin/sh`, `/bin`, `/usr/bin` | `$PREFIX/bin` first (Termux has no `/bin`) |
 | Clipboard | `arboard` (desktop) | gated off on Android; JS layer uses `termux-clipboard-*` |
-| Self-update | downloads glibc `linux-arm64` build | unsupported on purpose — update via `pkg upgrade omp` / `pacman -Syu omp` |
+| Self-update | downloads glibc `linux-arm64` build | unsupported on purpose — update via `apt upgrade omp` / `pacman -Syu omp` |
 | Embeddings (`fastembed`/`onnxruntime-node`) | on-demand glibc install | not supported on Termux |
 
 Build focus is Termux only: one target (`android-arm64`), one package

@@ -15,9 +15,9 @@ not been observed on a device.
 | Tiny models / STT (sherpa-onnx) | unsupported for now | Same glibc-binding problem (`sherpa-onnx-linux-arm64`). |
 | Browser tool | degraded | No desktop Chrome/Chromium on Termux; puppeteer paths should report unavailable. |
 | Desktop automation | unavailable | X11/Wayland/AT-SPI; correctly excluded on Android. |
-| Clipboard (JS) | supported upstream | `termux-clipboard-get/set` when `TERMUX_VERSION` set; needs Termux:API app + `pkg install termux-api`. |
+| Clipboard (JS) | supported upstream | `termux-clipboard-get/set` when `TERMUX_VERSION` set; needs Termux:API app + `apt install termux-api`. |
 | Grep/glob/edit/shell tools | working on device | Native Rust implementations, no external `rg`/`fd` download. Embedded bash engine avoids `/bin/bash` dependence. |
-| Self-update | intentionally unsupported | `android-arm64` is not an upstream release tag; update via `pkg upgrade omp` / `pacman -Syu omp`. |
+| Self-update | intentionally unsupported | `android-arm64` is not an upstream release tag; update via `apt upgrade omp` / `pacman -Syu omp`. |
 | Credential vault | patched | Treated as headless (patch 0003); credentials stay in omp's own store. |
 | PTY / TUI | **device-verified 2026-12-18** | TUI starts and runs on the reference device. Termux soft keyboard cannot send shift+tab (see opencode-termux notes); document keybind overrides as they surface. |
 

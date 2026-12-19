@@ -52,6 +52,8 @@ check "no tarball shipping" bash -c "! grep -rn 'tarball' '$ROOT_DIR/scripts' '$
 check "package.sh validates deb" grep -q 'dpkg-deb --contents' "$ROOT_DIR/scripts/package.sh"
 check "package.sh builds pacman pkg" grep -q 'build-pacman-pkg' "$ROOT_DIR/scripts/package.sh"
 check "installer apt flat source" grep -q 'releases/latest/download' "$ROOT_DIR/install.sh"
+check "installer auto-installs recommended tools" grep -q 'EXTRAS="git ripgrep fd termux-api"' "$ROOT_DIR/install.sh"
+check "installer uses apt not pkg" bash -c "! grep -qE '^\s*pkg ' '$ROOT_DIR/install.sh'"
 check "installer hosted on pages" grep -q 'jamesandrs.github.io/omp-termux/install.sh' "$ROOT_DIR/README.md"
 check "pages workflow deploys installer only" grep -q 'upload-pages-artifact' "$ROOT_DIR/.github/workflows/pages.yml"
 check "ndk pinned to r30 LTS" bash -c "source '$ROOT_DIR/scripts/lib/pins.sh'; [[ \$NDK_VERSION == r30 ]]"

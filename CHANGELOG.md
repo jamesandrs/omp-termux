@@ -18,6 +18,8 @@ All notable omp-termux releases. Versions track upstream oh-my-pi;
   install.sh only, deployed by pages.yml on installer changes). The
   package repository itself stays on GitHub Releases
   (`releases/latest/download`, unlimited download bandwidth).
+  Installer uses `apt` (not `pkg`) and automatically installs the
+  recommended tools: git, ripgrep, fd, termux-api.
   NDK r27c → r30 (current LTS), Node pinned to the LTS line
   (`lts/*`, Node 26) in CI.
 

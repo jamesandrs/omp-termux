@@ -57,7 +57,7 @@ Key choices:
   builder and the phone is the test target.
 - **No self-update.** Upstream `omp update` resolves `android-arm64` as
   unsupported and stops; that is the safe behavior. Updates ship as
-  omp-termux releases via `pkg upgrade omp` / `pacman -Syu omp`, never
+  omp-termux releases via `apt upgrade omp` / `pacman -Syu omp`, never
   as a glibc binary swap.
 
 ## Distribution: apt + pacman repos + auto-release

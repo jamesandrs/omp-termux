@@ -24,10 +24,11 @@ not been observed on a device.
 ## Distribution
 
 Package-manager formats only: `.deb` (apt/pkg) + `.pkg.tar.xz`
-(termux-pacman), flat repos served as GitHub Release assets via
-`releases/latest/download` (indices generated into dist/ by
-`scripts/make-repos.sh`; no gh-pages — packages exceed the 100 MB git
-limit), archives validated before shipping
+(termux-pacman), flat repos served from GitHub Pages
+(`https://jamesandrs.github.io/omp-termux`, deployed from the build
+artifact — never a gh-pages branch, packages exceed the 100 MB git
+limit; indices generated into dist/ by `scripts/make-repos.sh`,
+release assets kept as fallback), archives validated before shipping
 (`dpkg-deb --info/--contents`; pacman `xz -t` + exact `.PKGINFO` size).
 Daily scheduled workflow auto-releases
 new upstream oh-my-pi versions; patch drift fails the run and publishes

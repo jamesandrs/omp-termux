@@ -5,9 +5,9 @@
 #
 # Auto-detects the package manager: termux-pacman if pacman is set up,
 # otherwise apt/pkg. Either way exactly one repository is registered:
-# flat repos served as GitHub Release assets via releases/latest/download
-# (packages exceed GitHub's 100 MB git limit, so no gh-pages hosting),
-# so upgrades are just
+# the flat apt/pacman repo served from GitHub Pages (deployed from the
+# build artifact, never committed to a gh-pages branch, so the 100 MB
+# git file limit does not apply), so upgrades are just
 # `pkg upgrade omp` or `pacman -Syu omp`.
 #
 #   --apt      force apt/pkg mode
@@ -22,7 +22,7 @@ set -eu
 
 REPO="jamesandrs/omp-termux"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-SITE="${OMP_TERMUX_REPO:-https://github.com/jamesandrs/omp-termux/releases/latest/download}"
+SITE="${OMP_TERMUX_REPO:-https://jamesandrs.github.io/omp-termux}"
 MODE="${OMP_TERMUX_INSTALL_MODE:-auto}"
 case "${1:-}" in
   --apt) MODE="apt" ;;

@@ -13,6 +13,11 @@ All notable omp-termux releases. Versions track upstream oh-my-pi;
   tag↔pins consistency check, and idempotent release publishing.
   A failed build no longer opens an issue — the log tail lands in the
   run summary and `build.log` is uploaded as an artifact.
+- Package repository moves to GitHub Pages
+  (https://jamesandrs.github.io/omp-termux, deployed from the build
+  artifact; release assets remain as direct-download fallback).
+  Installer and docs point at Pages. NDK r27c → r30 (current LTS),
+  Node pinned to the LTS line (`lts/*`, Node 26) in CI.
 
 ## 19.8.3-termux.1 — 2026-12-19
 

@@ -19,7 +19,8 @@ BUN_VERSION="${BUN_VERSION:-1.4.4}"
 ANDROID_API="${ANDROID_API:-28}"
 RUST_TARGET="aarch64-linux-android"
 # NDK release used by CI (nttld/setup-ndk). Local builds use $ANDROID_NDK_HOME.
-NDK_VERSION="${NDK_VERSION:-r27c}"
+# r30 is the current NDK LTS (30.0.16248370); r31 is still beta.
+NDK_VERSION="${NDK_VERSION:-r30}"
 
 # Release/package identity.
 PKG_NAME="omp"

@@ -62,16 +62,19 @@ Key choices:
 
 ## Distribution: apt + pacman repos + auto-release
 
-- **Flat repos as release assets, both package managers.** The
+- **Flat repos on GitHub Pages, both package managers.** The
   packages (~120 MB each) exceed GitHub's 100 MB git file limit, so
-  gh-pages branch hosting is impossible. Instead
-  `scripts/make-repos.sh` generates index files only into `dist/` — a
+  they are never committed to a gh-pages branch; the publish job
+  deploys `dist/` as a Pages artifact instead (site ~240 MB, well
+  under the 1 GB Pages limit; soft bandwidth limit 100 GB/month).
+  `scripts/make-repos.sh` generates index files into `dist/` — a
   flat APT repo (`Packages{,.gz}`, `Release`; stanza `Filename` is the
   bare `.deb` basename) and the termux-pacman sync db
   (`omp-termux.db{,.tar.gz}`, `omp-termux.files{,.tar.gz}`; desc
   `%FILENAME%` is the bare package basename) — and they ship as GitHub
-  Release assets next to the packages. Clients point at
-  `https://github.com/jamesandrs/omp-termux/releases/latest/download`
+  Release assets next to the packages (kept as the direct-download
+  fallback) and deployed to Pages with them. Clients point at
+  `https://jamesandrs.github.io/omp-termux`
   (apt: `deb [trusted=yes arch=aarch64] <base>/ ./`; pacman:
   `Server = <base>`), which always serves the newest release's
   indices and packages together, so upgrades just work.

@@ -42,8 +42,8 @@ Known limitations (honest list, see `docs/porting-notes.md`):
 ## Install
 
 One command — auto-detects apt/pkg vs termux-pacman, registers the
-omp-termux repository (flat repos served as GitHub Release assets
-via `releases/latest/download`, both formats)
+omp-termux repository (flat apt/pacman repo served from
+[GitHub Pages](https://jamesandrs.github.io/omp-termux), both formats)
 and installs `omp`:
 
 ```bash
@@ -63,7 +63,7 @@ writes exactly one source file,
 `$PREFIX/etc/apt/sources.list.d/omp-termux.list`:
 
 ```text
-deb [trusted=yes arch=aarch64] https://github.com/jamesandrs/omp-termux/releases/latest/download/ ./
+deb [trusted=yes arch=aarch64] https://jamesandrs.github.io/omp-termux/ ./
 ```
 
 For termux-pacman it appends one repo section to
@@ -72,7 +72,7 @@ For termux-pacman it appends one repo section to
 ```ini
 [omp-termux]
 SigLevel = Optional TrustAll
-Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
+Server = https://jamesandrs.github.io/omp-termux
 ```
 
 (Both repos are unsigned — `trusted=yes` / `TrustAll`; integrity comes
@@ -131,8 +131,9 @@ only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 - Manual builds: Actions → **Build omp-termux** → Run workflow
   (artifact only). Commits never trigger builds.
 - Release tags `v<version>-termux.<n>` build + publish (indices included
-  as release assets; `releases/latest/download` always serves the newest
-  release's indices and packages together, so upgrades just work).
+  as release assets and deployed to GitHub Pages, which always serves
+  the newest release's indices and packages together, so upgrades
+  just work).
 
 ## Build from source
 

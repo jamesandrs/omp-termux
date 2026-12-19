@@ -8,7 +8,7 @@ not been observed on a device.
 |---|---|---|
 | JS runtime (Bun) | **device-verified 2026-12-18** | Official `bun-linux-aarch64-android` 1.4.4 as compile template; TUI starts and runs on the reference device. (opencode-termux #23 class — Bun 1.4.2 bionic segfault — not observed on 1.4.4.) |
 | Rust natives compile | **device-verified 2026-12-18** | Full `omp-natives` cross-compile + link for `aarch64-linux-android` (NDK clang, profile `ci`) green in CI and running on device. Local `cargo check` gate before any push. |
-| Rust `cfg(target_os = "linux")` | covered for 19.8.2 | Compile-driven audit done via local cross-check: procfs/pidfd/inotify/PTY/termios gates widened to `any(linux, android)` (patches 0004–0006, 0008); desktop-only gates (X11/Wayland/D-Bus/AT-SPI) stay linux-only. New upstream versions may surface more; the daily auto-release fails loud + files an issue instead of shipping. |
+| Rust `cfg(target_os = "linux")` | covered for 19.8.2 | Compile-driven audit done via local cross-check: procfs/pidfd/inotify/PTY/termios gates widened to `any(linux, android)` (patches 0004–0006, 0008); desktop-only gates (X11/Wayland/D-Bus/AT-SPI) stay linux-only. New upstream versions may surface more; the daily auto-release fails loud instead of shipping (no issue opened). |
 | `arboard` clipboard (Rust) | gated off (patch 0007) | No Android backend; native clipboard reports unavailable and the JS `termux-clipboard-*` path engages. |
 | Voice / WebRTC (`omp-voice`, opus, rtc) | compiles; audio unavailable | Builds for Android; capture/playback backends are desktop-gated, expect "unavailable" on Termux. Startup verified on device. |
 | Embeddings (`fastembed`, `onnxruntime-node`) | unsupported for now | External on-demand install fetches glibc bindings. Must degrade to a clear error on Termux; a bionic onnxruntime build is future work. |
@@ -30,8 +30,8 @@ Package-manager formats only: `.deb` (apt/pkg) + `.pkg.tar.xz`
 limit), archives validated before shipping
 (`dpkg-deb --info/--contents`; pacman `xz -t` + exact `.PKGINFO` size).
 Daily scheduled workflow auto-releases
-new upstream oh-my-pi versions; patch drift files an issue and publishes
-nothing. See `docs/architecture.md`.
+new upstream oh-my-pi versions; patch drift fails the run and publishes
+nothing (no issue opened). See `docs/architecture.md`.
 
 ## Release gates
 

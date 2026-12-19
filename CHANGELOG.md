@@ -3,6 +3,17 @@
 All notable omp-termux releases. Versions track upstream oh-my-pi;
 `-termux.<n>` is the packaging revision.
 
+## Unreleased
+
+- CI/release workflow overhaul: plan → build → publish jobs (only the
+  publish job holds a write token; the build job that runs upstream
+  code is read-only), actions pinned to commit SHAs with Dependabot
+  updates, categorized release notes (Added/Fixed/Changed/… from
+  commit subjects, upstream update, install commands, asset table),
+  tag↔pins consistency check, and idempotent release publishing.
+  A failed build no longer opens an issue — the log tail lands in the
+  run summary and `build.log` is uploaded as an artifact.
+
 ## 19.8.3-termux.1 — 2026-12-19
 
 - oh-my-pi 19.8.3 (upstream `15fa4ca`); 10-patch series applies cleanly,

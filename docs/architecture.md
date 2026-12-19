@@ -93,8 +93,8 @@ Key choices:
   `scripts/check-upstream.sh` against `can1357/oh-my-pi` releases.
   Newer upstream → bump `scripts/lib/pins.sh`, build, publish GitHub
   release `v<ver>-termux.1`, update both repos, commit the pins bump.
-  Unchanged → exit before building. Patch drift → failure issue, no
-  release. Manual dispatch builds an artifact only; release tags build,
+  Unchanged → exit before building. Patch drift → failed run, no
+  release, no issue opened (log in the run summary/artifact). Manual dispatch builds an artifact only; release tags build,
   publish, and update both repos. Commits never trigger builds.
 
 ## Runtime contract

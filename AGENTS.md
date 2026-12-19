@@ -19,10 +19,11 @@ Termux-only overlay for [oh-my-pi](https://github.com/can1357/oh-my-pi). Read `d
   in `patches/README.md`.
 - **Generated output is not source**: `build/`, `dist/`, artifacts and
   packages are disposable; never commit them.
-- **Test locally before pushing**: GitHub Actions minutes are the maintainer's budget. Reproduce and verify fixes on the local cross toolchain (`cargo check -p omp-natives --target aarch64-linux-android` with NDK, patch series applied) before committing/pushing; CI confirms, it does not debug. Triggers are manual dispatch, release tags, and a daily upstream check — commits never build.
+- **Test locally before pushing**: GitHub Actions minutes are the maintainer's budget. Reproduce and verify fixes on the local cross toolchain before committing/pushing; CI confirms, it does not debug. Rust gate runs inside the fetched tree (`cd build/oh-my-pi && cargo check -p omp-natives --target aarch64-linux-android`, NDK env from `scripts/build-natives.sh`; no Cargo.toml at repo root). Triggers are manual dispatch, release tags (`v*-termux.*`), and the daily 00:00 UTC upstream check — commits never build. No `actions/cache`; CI failures never open issues.
 - **Honest status**: `docs/porting-notes.md` distinguishes pipeline-ready
   from device-verified. Do not claim a subsystem works on Termux until it
-  has been observed on a device. (19.8.2 device-validated 2026-12-18.)
+  has been observed on a device. (First device validation: 19.8.2,
+  2026-12-18; see `docs/porting-notes.md` for current state.)
 - **Package-manager formats only**: `.deb` (apt/pkg) + `.pkg.tar.xz`
   (termux-pacman), flat repos served as GitHub Release assets via
   `releases/latest/download` (indices + packages together, unlimited
@@ -41,8 +42,12 @@ Termux-only overlay for [oh-my-pi](https://github.com/can1357/oh-my-pi). Read `d
 
 ## Commands
 
+Prereqs: Bun == `BUN_VERSION` pin, rustup (channel from upstream
+`rust-toolchain.toml`), NDK `NDK_VERSION` pin with `ANDROID_NDK_HOME`
+set, `dpkg-deb`/`xz`. Full guide: `CONTRIBUTING.md`.
+
 ```bash
+make test      # shell unit tests (no upstream tree, no network)
 make build     # fetch + patch + natives + compile + verify (needs NDK)
-make package   # .deb + pacman pkg + SHA256SUMS
-make test      # shell unit tests
+make package   # .deb + pacman pkg + SHA256SUMS under dist/
 ```

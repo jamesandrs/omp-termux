@@ -143,14 +143,17 @@ only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 ## Build from source
 
 CI (`.github/workflows/build.yml`) is the reference builder. Locally
-(Linux x86_64 host with Bun, Rust nightly from upstream's
-`rust-toolchain.toml`, and an Android NDK):
+(Linux x86_64 host): Bun at exactly the `BUN_VERSION` pin in
+`scripts/lib/pins.sh` (host and Android Bun must match), Rust via
+rustup (channel from upstream's `rust-toolchain.toml`), Android NDK
+at the `NDK_VERSION` pin (r30 LTS), plus `dpkg-deb`/`xz` for
+packaging. Full guide: `CONTRIBUTING.md`.
 
 ```bash
-export ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/<version>
+make test         # shell unit tests (no upstream tree needed)
+export ANDROID_NDK_HOME=/path/to/android-ndk-r30
 make build        # fetch + patch + natives + compile + verify
 make package      # .deb + pacman pkg + SHA256SUMS under dist/
-make test         # shell unit tests (no upstream tree needed)
 ```
 
 Pins live in `scripts/lib/pins.sh` (oh-my-pi commit/version, Bun version,

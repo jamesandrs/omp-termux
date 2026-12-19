@@ -7,8 +7,7 @@ name: Build omp-termux
 # Triggers:
 # - workflow_dispatch: manual build (artifact only, unless
 #   publish_release is checked)
-# - push tag v*-termux.*: build + GitHub release + deploy the flat
-#   apt/pacman repo to GitHub Pages (jamesandrs.github.io/omp-termux)
+# - push tag v*-termux.*: build + GitHub release (repo indices as assets)
 # - schedule (daily): check can1357/oh-my-pi for a newer release; if one
 #   exists, bump pins, build, commit the pins bump to main, then release
 #   v<ver>-termux.1 from that commit with apt+pacman repo indices as
@@ -17,11 +16,9 @@ name: Build omp-termux
 # Commits to main never trigger builds.
 #
 # Jobs: plan (read-only) -> build (read-only; runs upstream code, so no
-# write token is present) -> publish (the only job with write tokens:
-# contents for the release, pages + id-token for the Pages deploy).
-# Pages is deployed from the build artifact, never a gh-pages branch:
-# packages exceed the 100 MB git limit, but the site (~240 MB) is well
-# under the 1 GB Pages limit. Release assets stay as fallback.
+# write token is present) -> publish (the only job with contents:write).
+# The package repo lives on Releases (releases/latest/download);
+# GitHub Pages hosts only the installer (see pages.yml).
 # A failed build never opens an issue: the log tail goes to the run
 # summary and build.log is uploaded as a short-lived artifact.
 # No actions/cache: cargo target caches ate gigabytes of cache storage
@@ -203,8 +200,9 @@ jobs:
         run: ./scripts/package.sh
 
       # Flat apt + pacman repo indices into dist/, shipped as release
-      # assets next to the packages and deployed with them to GitHub
-      # Pages (the package repository clients point at).
+      # assets next to the packages and served via
+      # releases/latest/download (packages exceed GitHub's 100 MB git
+      # file limit, so gh-pages hosting is impossible).
       - name: Generate repo indices (apt flat + pacman db)
         run: ./scripts/make-repos.sh dist
 
@@ -256,22 +254,6 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-      # Pages site = dist/ (packages + indices) + landing page. Only
-      # staged/uploaded for release runs; publish deploys it.
-      - name: Stage GitHub Pages site
-        if: needs.plan.outputs.release == 'true'
-        run: |
-          mkdir -p pages
-          cp dist/* pages/
-          ./scripts/make-pages-index.sh pages "$OMP_VERSION" "$PKGREL"
-          du -sh pages
-
-      - name: Upload GitHub Pages artifact
-        if: needs.plan.outputs.release == 'true'
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        with:
-          path: pages/
-
       # Failure diagnostics without opening an issue: log tail in the
       # run summary, full log as a short-lived artifact.
       - name: Summarize failure
@@ -295,18 +277,13 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Publish release + Pages repo
+    name: Publish release
     needs: [plan, build]
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -374,17 +351,3 @@ jobs:
           url="$(gh release view "$TAG" --json url --jq .url)"
           echo "### 🚀 Released [$TAG]($url)" >> "$GITHUB_STEP_SUMMARY"
 
-      # Deploy the package repository to GitHub Pages. One-time setup:
-      # Settings -> Pages -> Build and deployment -> Source:
-      # "GitHub Actions" (enablement via GITHUB_TOKEN is not allowed).
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Deploy package repo to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-
-      - name: Summarize Pages deploy
-        env:
-          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: echo "### 📦 Package repo deployed to $PAGE_URL" >> "$GITHUB_STEP_SUMMARY"

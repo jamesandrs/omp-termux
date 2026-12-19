@@ -1,13 +1,14 @@
 #!/data/data/com.termux/files/usr/bin/sh
 # install.sh — install omp-termux into Termux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh
+#   curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh
 #
 # Auto-detects the package manager: termux-pacman if pacman is set up,
 # otherwise apt/pkg. Either way exactly one repository is registered:
-# the flat apt/pacman repo served from GitHub Pages (deployed from the
-# build artifact, never committed to a gh-pages branch, so the 100 MB
-# git file limit does not apply), so upgrades are just
+# the flat apt/pacman repo served as GitHub Release assets via
+# releases/latest/download (indices and packages together, unlimited
+# download bandwidth; GitHub Pages hosts only this installer), so
+# upgrades are just
 # `pkg upgrade omp` or `pacman -Syu omp`.
 #
 #   --apt      force apt/pkg mode
@@ -22,7 +23,7 @@ set -eu
 
 REPO="jamesandrs/omp-termux"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-SITE="${OMP_TERMUX_REPO:-https://jamesandrs.github.io/omp-termux}"
+SITE="${OMP_TERMUX_REPO:-https://github.com/jamesandrs/omp-termux/releases/latest/download}"
 MODE="${OMP_TERMUX_INSTALL_MODE:-auto}"
 case "${1:-}" in
   --apt) MODE="apt" ;;

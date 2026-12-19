@@ -9,13 +9,13 @@ set -euo pipefail
 #   Packages, Packages.gz, Release                  (apt, flat ./)
 #   omp-termux.db{,.tar.gz}, omp-termux.files{,.tar.gz}  (pacman)
 #
-# They ship as GitHub Release assets next to the .deb/.pkg.tar.xz and
-# are deployed with the packages to GitHub Pages (from the build
-# artifact, never committed to a gh-pages branch — the packages exceed
-# GitHub's 100 MB git file limit, but the published site is ~240 MB,
-# well under the 1 GB Pages limit). Clients point at
-# https://jamesandrs.github.io/omp-termux, which always serves the newest
-# release's indices and packages together, so upgrades just work.
+# They ship as GitHub Release assets next to the .deb/.pkg.tar.xz —
+# the packages exceed GitHub's 100 MB git file limit, so gh-pages
+# branch hosting is impossible, and Pages' soft bandwidth limit makes
+# it the wrong host for package files (Pages hosts only the
+# installer). Clients point at releases/latest/download, which always
+# serves the newest release's indices and packages together, so
+# upgrades just work.
 source "$(dirname "$0")/lib/common.sh"
 
 dist_dir="${1:-}"

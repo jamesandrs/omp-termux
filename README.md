@@ -42,12 +42,13 @@ Known limitations (honest list, see `docs/porting-notes.md`):
 ## Install
 
 One command — auto-detects apt/pkg vs termux-pacman, registers the
-omp-termux repository (flat apt/pacman repo served from
-[GitHub Pages](https://jamesandrs.github.io/omp-termux), both formats)
+omp-termux repository (flat apt/pacman repo served from GitHub
+Releases, both formats; installer hosted on
+[GitHub Pages](https://jamesandrs.github.io/omp-termux))
 and installs `omp`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh
+curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh
 omp --version
 ```
 
@@ -63,7 +64,7 @@ writes exactly one source file,
 `$PREFIX/etc/apt/sources.list.d/omp-termux.list`:
 
 ```text
-deb [trusted=yes arch=aarch64] https://jamesandrs.github.io/omp-termux/ ./
+deb [trusted=yes arch=aarch64] https://github.com/jamesandrs/omp-termux/releases/latest/download/ ./
 ```
 
 For termux-pacman it appends one repo section to
@@ -72,7 +73,7 @@ For termux-pacman it appends one repo section to
 ```ini
 [omp-termux]
 SigLevel = Optional TrustAll
-Server = https://jamesandrs.github.io/omp-termux
+Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
 ```
 
 (Both repos are unsigned — `trusted=yes` / `TrustAll`; integrity comes
@@ -97,7 +98,7 @@ pkg install ./omp_<version>_aarch64.deb
 pacman -U ./omp-<version>-1-aarch64.pkg.tar.xz
 
 # or direct-download fallback (no repo registered, SHA-256 verified)
-curl -fsSL https://raw.githubusercontent.com/jamesandrs/omp-termux/main/install.sh | sh -s -- --direct
+curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --direct
 ```
 
 Verify downloads against the release `SHA256SUMS`.
@@ -131,8 +132,8 @@ only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 - Manual builds: Actions → **Build omp-termux** → Run workflow
   (artifact only). Commits never trigger builds.
 - Release tags `v<version>-termux.<n>` build + publish (indices included
-  as release assets and deployed to GitHub Pages, which always serves
-  the newest release's indices and packages together, so upgrades
+  as release assets; `releases/latest/download` always serves the
+  newest release's indices and packages together, so upgrades
   just work).
 
 ## Build from source

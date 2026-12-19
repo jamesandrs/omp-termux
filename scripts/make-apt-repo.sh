@@ -6,19 +6,19 @@ set -euo pipefail
 # for the .deb in <dist-dir>, written into <output-dir> (default:
 # <dist-dir> itself). Index files only — no package copying.
 #
-# Why flat + Pages: the .deb exceeds GitHub's 100 MB git file limit,
-# so it cannot live on a gh-pages branch. Instead dist/ (indices +
-# .deb) is deployed to GitHub Pages from the build artifact and also
-# shipped as GitHub Release assets; clients point at Pages:
+# Why flat + release assets: the .deb exceeds GitHub's 100 MB git file
+# limit, so it cannot live on a gh-pages branch. Instead the indices
+# ship as GitHub Release assets next to the .deb, and clients point at
+# the always-newest release:
 #
 #   deb [trusted=yes arch=aarch64] \
-#     https://jamesandrs.github.io/omp-termux/ ./
+#     https://github.com/jamesandrs/omp-termux/releases/latest/download/ ./
 #
 # apt fetches ./Release and ./Packages.gz from that base, and the
 # stanza Filename is the bare .deb basename, resolved against the same
-# base — i.e. the .deb deployed with the indices. Upgrades work
-# because Pages always serves the newest release's indices and
-# packages together.
+# base — i.e. the .deb asset of the same (latest) release. Upgrades
+# work because latest/download always serves the newest release's
+# indices and packages together.
 #
 # The repo is unsigned; clients use `trusted=yes` (see install.sh).
 # Integrity comes from HTTPS transport plus the per-package MD5/SHA256

@@ -51,14 +51,15 @@ check "install.sh sh -n" sh -n "$ROOT_DIR/install.sh"
 check "no tarball shipping" bash -c "! grep -rn 'tarball' '$ROOT_DIR/scripts' '$ROOT_DIR/install.sh' '$ROOT_DIR/.github/workflows' 2>/dev/null | grep -q ."
 check "package.sh validates deb" grep -q 'dpkg-deb --contents' "$ROOT_DIR/scripts/package.sh"
 check "package.sh builds pacman pkg" grep -q 'build-pacman-pkg' "$ROOT_DIR/scripts/package.sh"
-check "installer apt flat source" grep -q 'jamesandrs.github.io/omp-termux' "$ROOT_DIR/install.sh"
-check "pages repo deployed from artifact" grep -q 'upload-pages-artifact' "$ROOT_DIR/.github/workflows/build.yml"
+check "installer apt flat source" grep -q 'releases/latest/download' "$ROOT_DIR/install.sh"
+check "installer hosted on pages" grep -q 'jamesandrs.github.io/omp-termux/install.sh' "$ROOT_DIR/README.md"
+check "pages workflow deploys installer only" grep -q 'upload-pages-artifact' "$ROOT_DIR/.github/workflows/pages.yml"
 check "ndk pinned to r30 LTS" bash -c "source '$ROOT_DIR/scripts/lib/pins.sh'; [[ \$NDK_VERSION == r30 ]]"
 # make-pages-index.sh writes a landing page listing the repo files.
 pages_tmp="$(mktemp -d)"
 echo dummy >"$pages_tmp/omp_0.0.0_aarch64.deb"
 check "make-pages-index.sh generates landing page" bash -c \
-  "bash '$ROOT_DIR/scripts/make-pages-index.sh' '$pages_tmp' 0.0.0 1 >/dev/null && grep -q 'omp_0.0.0_aarch64.deb' '$pages_tmp/index.html' && grep -q 'jamesandrs.github.io/omp-termux' '$pages_tmp/index.html'"
+  "bash '$ROOT_DIR/scripts/make-pages-index.sh' '$pages_tmp' 0.0.0 1 >/dev/null && grep -q 'jamesandrs.github.io/omp-termux/install.sh' '$pages_tmp/index.html' && grep -q 'releases/latest/download' '$pages_tmp/index.html'"
 rm -rf "$pages_tmp"
 
 # check-upstream.sh with mocked API responses (no network).

@@ -10,19 +10,18 @@ set -euo pipefail
 #   omp-termux.files.tar.gz / .files
 #
 # Index files only — no package copying. The databases ship as GitHub
-# Release assets next to the package and are deployed with it to
-# GitHub Pages from the build artifact (the package exceeds GitHub's
-# 100 MB git file limit, so never a gh-pages branch); clients use
-# Pages as the server (install.sh writes this into
+# Release assets next to the package (the package exceeds GitHub's
+# 100 MB git file limit, so no gh-pages hosting), and clients use the
+# always-newest release as the server (install.sh writes this into
 # $PREFIX/etc/pacman.conf):
 #
 #   [omp-termux]
 #   SigLevel = Optional TrustAll
-#   Server = https://jamesandrs.github.io/omp-termux
+#   Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
 #
 # pacman fetches $Server/omp-termux.db and the desc %FILENAME% is the
 # bare package basename, resolved against the same base — the package
-# deployed with the databases.
+# asset of the same (latest) release.
 #
 # Unsigned repo: SigLevel TrustAll, integrity from HTTPS plus the
 # SHA256 in each desc entry, which pacman verifies on download.

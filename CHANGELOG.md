@@ -3,6 +3,11 @@
 All notable omp-termux releases. Versions track upstream oh-my-pi;
 `-termux.<n>` is the packaging revision.
 
+## 19.8.3-termux.1 — 2026-12-19
+
+- oh-my-pi 19.8.3 (upstream `15fa4ca`); 10-patch series applies cleanly,
+  no anchor drift.
+
 ## 19.8.2-termux.1 — 2026-12-18
 
 Initial release. Device-validated on Termux (Android arm64).

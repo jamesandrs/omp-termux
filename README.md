@@ -35,7 +35,11 @@ Known limitations (honest list, see `docs/porting-notes.md`):
 - Desktop automation (X11/Wayland/AT-SPI) is unavailable on Android.
 - Native clipboard is gated off; clipboard works via Termux:API
   (`termux-clipboard-get/set`, needs the Termux:API app + `apt install termux-api`).
-- Browser tool has no desktop Chrome on Termux; expect degraded behavior.
+- Browser tool: install Chromium from the Termux x11 repo
+  (`apt install x11-repo && apt update && apt install chromium`, ~670 MB)
+  and omp auto-detects `$PREFIX/bin/chromium` (patch 0011). Headless
+  needs no X server; headed mode needs Termux:X11 running.
+  `PUPPETEER_EXECUTABLE_PATH` overrides detection.
 - Self-update is intentionally unsupported — update via `pkg` (below),
   never via a glibc binary swap.
 

@@ -8,7 +8,8 @@ name: Build omp-termux
 # - workflow_dispatch: manual build (artifact only, unless
 #   publish_release is checked)
 # - push tag v*-termux.*: build + GitHub release (repo indices as assets)
-# - schedule (daily): check can1357/oh-my-pi for a newer release; if one
+# - schedule (daily 00:00 UTC): check can1357/oh-my-pi for a newer
+#   release; if one
 #   exists, bump pins, build, commit the pins bump to main, then release
 #   v<ver>-termux.1 from that commit with apt+pacman repo indices as
 #   release assets. If upstream is unchanged the run exits in the plan
@@ -34,7 +35,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "17 3 * * *" # daily 03:17 UTC
+    - cron: "0 0 * * *" # daily 00:00 UTC
 
 permissions:
   contents: read

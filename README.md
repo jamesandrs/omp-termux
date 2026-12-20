@@ -39,12 +39,15 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   (`apt install x11-repo && apt update && apt install chromium`, ~670 MB)
   and omp auto-detects `$PREFIX/bin/chromium` (patch 0011). Headless
   needs no X server; headed mode needs Termux:X11 running.
-  `PUPPETEER_EXECUTABLE_PATH` overrides detection. Installer shortcut:
-  `curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --browser`
-- Self-update is intentionally unsupported — update via `pkg` (below),
+  `PUPPETEER_EXECUTABLE_PATH` overrides detection. The installer can
+  set this up for you — see
+  [Installation script with browser tool](#installation-script-with-browser-tool).
+- Self-update is intentionally unsupported — update via apt/pacman (below),
   never via a glibc binary swap.
 
 ## Install
+
+### Installation script (recommended)
 
 One command — auto-detects apt vs termux-pacman, registers the
 omp-termux repository (flat apt/pacman repo served from GitHub
@@ -57,12 +60,68 @@ curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh
 omp --version
 ```
 
-Upgrade later with:
+The installer also automatically installs the recommended Termux
+packages for full functionality — `git`, `ripgrep`, `fd`, `termux-api`.
+To install them yourself instead:
 
 ```bash
-apt upgrade omp        # apt
-pacman -Syu omp        # termux-pacman
+apt install git ripgrep fd termux-api
 ```
+
+### Installation script with browser tool
+
+Same installer, plus Chromium from the Termux x11 repo (~670 MB) so
+omp's browser tool works out of the box (apt mode only):
+
+```bash
+curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --browser
+```
+
+### Manual install — apt (.deb)
+
+Download `omp_<version>_aarch64.deb` from the
+[latest release](https://github.com/jamesandrs/omp-termux/releases/latest),
+then:
+
+```bash
+apt install ./omp_<version>_aarch64.deb
+```
+
+### Manual install — termux-pacman
+
+Download `omp-<version>-1-aarch64.pkg.tar.xz` from the
+[latest release](https://github.com/jamesandrs/omp-termux/releases/latest),
+then:
+
+```bash
+pacman -U ./omp-<version>-1-aarch64.pkg.tar.xz
+```
+
+Verify manual downloads against the release `SHA256SUMS`.
+
+### Direct download (no repository registered)
+
+The installer downloads the package file from the release, verifies
+its SHA-256, and installs it directly — no apt/pacman repository is
+registered, so upgrades are manual:
+
+```bash
+curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --direct
+```
+
+### Upgrade — apt
+
+```bash
+apt upgrade omp
+```
+
+### Upgrade — termux-pacman
+
+```bash
+pacman -Syu omp
+```
+
+### What the installer registers
 
 The installer refuses to run outside Termux/aarch64. For apt it
 writes exactly one source file,
@@ -84,27 +143,6 @@ Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
 (Both repos are unsigned — `trusted=yes` / `TrustAll`; integrity comes
 from HTTPS plus the per-package hashes in the repo indices, which the
 package manager verifies. Force a mode with `--apt` / `--pacman`.)
-
-The installer also automatically installs the recommended Termux
-packages for full functionality: `git`, `ripgrep`, `fd`, `termux-api`
-(`apt install git ripgrep fd termux-api`).
-
-### Manual install
-
-From the [latest release](https://github.com/jamesandrs/omp-termux/releases/latest):
-
-```bash
-# apt
-apt install ./omp_<version>_aarch64.deb
-
-# termux-pacman
-pacman -U ./omp-<version>-1-aarch64.pkg.tar.xz
-
-# or direct-download fallback (no repo registered, SHA-256 verified)
-curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --direct
-```
-
-Verify downloads against the release `SHA256SUMS`.
 
 ## How it works
 

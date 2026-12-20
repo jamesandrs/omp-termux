@@ -34,22 +34,30 @@ cat > "$site_dir/index.html" <<EOF
 <body>
 <h1>omp-termux</h1>
 <p><a href="https://github.com/can1357/oh-my-pi">oh-my-pi</a> (<code>omp</code>) for Termux on Android arm64 — native
-bionic build, apt/pkg and termux-pacman packages, auto-updates with
+bionic build, apt and termux-pacman packages, auto-updates with
 upstream. Current release: <strong>${version}-termux.${pkgrel}</strong>.</p>
 <h2>Install</h2>
+<h3>Installation script (recommended)</h3>
 <pre>curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh</pre>
-<p>Auto-detects apt/pkg vs termux-pacman and registers the omp-termux
-repository (flat repo served from GitHub Releases). Or register it
-manually:</p>
-<pre># apt/pkg — \$PREFIX/etc/apt/sources.list.d/omp-termux.list
-deb [trusted=yes arch=aarch64] https://github.com/jamesandrs/omp-termux/releases/latest/download/ ./
-
-# termux-pacman — \$PREFIX/etc/pacman.conf
-[omp-termux]
+<p>Auto-detects apt vs termux-pacman and registers the omp-termux
+repository (flat repo served from GitHub Releases).</p>
+<h3>Installation script with browser tool</h3>
+<pre>curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --browser</pre>
+<p>Also installs Chromium from the Termux x11 repo (~670 MB, apt mode
+only) so omp's browser tool works out of the box.</p>
+<h3>Manual repository registration — apt</h3>
+<p><code>\$PREFIX/etc/apt/sources.list.d/omp-termux.list</code>:</p>
+<pre>deb [trusted=yes arch=aarch64] https://github.com/jamesandrs/omp-termux/releases/latest/download/ ./</pre>
+<h3>Manual repository registration — termux-pacman</h3>
+<p>Append to <code>\$PREFIX/etc/pacman.conf</code>:</p>
+<pre>[omp-termux]
 SigLevel = Optional TrustAll
 Server = https://github.com/jamesandrs/omp-termux/releases/latest/download</pre>
-<p>Upgrade later with <code>pkg upgrade omp</code> or
-<code>pacman -Syu omp</code>. Source and releases:
+<h3>Upgrade — apt</h3>
+<pre>apt upgrade omp</pre>
+<h3>Upgrade — termux-pacman</h3>
+<pre>pacman -Syu omp</pre>
+<p>Source and releases:
 <a href="https://github.com/jamesandrs/omp-termux">github.com/jamesandrs/omp-termux</a>.</p>
 </body>
 </html>

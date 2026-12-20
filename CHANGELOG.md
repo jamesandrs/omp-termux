@@ -3,7 +3,7 @@
 All notable omp-termux releases. Versions track upstream [oh-my-pi](https://github.com/can1357/oh-my-pi);
 `-termux.<n>` is the packaging revision.
 
-## Unreleased (19.8.6-termux.3)
+## 19.8.6-termux.3 — 2026-12-20
 
 - Size: drop dead Android dependencies (patch 0013) — `omp-voice`
   (no Android audio backend; audio/live/desktop system-audio now
@@ -15,7 +15,10 @@ All notable omp-termux releases. Versions track upstream [oh-my-pi](https://gith
   locally 673 → 540 names. JS bundle whitespace-minified (syntax
   minify stays off). Packages now xz-9 extreme both formats
   (was zstd-default deb / xz-6 pacman; costs CI CPU, ~65 MB RAM to
-  decompress on device). Not device-verified yet.
+  decompress on device). Measured release assets: `.deb`
+  112,073,460 bytes, `.pkg.tar.xz` 112,048,944 bytes (~112 MB each,
+  vs ~123 MB / ~116 MB on termux.2 — about 11 MB smaller deb).
+  Patch 0013 stubs not device-verified yet.
 
 ## 19.8.6-termux.2 — 2026-12-20
 

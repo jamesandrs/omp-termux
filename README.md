@@ -37,6 +37,10 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   pdftoppm/mutool/headless Chromium), and ~39 minor on-demand AST
   grammars are gated off on Android to keep the binary smaller
   (patch 0013); the 17 linked grammars and PDF-to-Markdown work.
+  Measured v19.8.6-termux.3 packages: `.deb` 112,073,460 bytes and
+  `.pkg.tar.xz` 112,048,944 bytes (~112 MB each, vs ~123 MB / ~116 MB
+  on termux.2 — about 11 MB smaller deb). Patch 0013 stubs are not
+  device-verified yet.
 - Native clipboard is gated off; clipboard works via Termux:API
   (`termux-clipboard-get/set`, needs the Termux:API app + `apt install termux-api`).
 - Browser tool: install Chromium from the Termux x11 repo

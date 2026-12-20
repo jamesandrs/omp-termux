@@ -5,8 +5,9 @@
 name: Build omp-termux
 
 # Triggers:
-# - workflow_dispatch: manual build (artifact only, unless
-#   publish_release is checked)
+# - workflow_dispatch: manual build of the LATEST upstream release
+#   (auto-detected, no manual pins bump; artifact only unless
+#   publish_release is checked, which also commits the pins bump)
 # - push tag v*-termux.*: build + GitHub release (repo indices as assets)
 # - schedule (daily 00:00 UTC): check can1357/oh-my-pi for a newer
 #   release; if one
@@ -75,9 +76,9 @@ jobs:
       - name: Restore executable bits
         run: chmod +x scripts/*.sh scripts/lib/*.sh install.sh tests/run.sh tools/*.sh
 
-      - name: Check upstream for a newer oh-my-pi release (scheduled runs)
+      - name: Resolve latest upstream oh-my-pi release
         id: upstream
-        if: github.event_name == 'schedule'
+        if: github.event_name != 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/check-upstream.sh
@@ -127,8 +128,8 @@ jobs:
       - name: Restore executable bits
         run: chmod +x scripts/*.sh scripts/lib/*.sh install.sh tests/run.sh tools/*.sh
 
-      - name: Bump pins to the new upstream release (scheduled runs)
-        if: github.event_name == 'schedule'
+      - name: Bump pins to latest upstream release (auto-detected)
+        if: github.event_name != 'push'
         env:
           NEW_VERSION: ${{ needs.plan.outputs.latest }}
           NEW_COMMIT: ${{ needs.plan.outputs.commit }}
@@ -290,15 +291,15 @@ jobs:
         with:
           # Scheduled runs commit the pins bump to main first, so the
           # release tag points at a tree whose pins match the assets.
-          ref: ${{ github.event_name == 'schedule' && 'main' || github.ref }}
+          ref: ${{ github.event_name != 'push' && 'main' || github.ref }}
           fetch-depth: 0
 
       - name: Restore executable bits
         run: chmod +x scripts/*.sh scripts/lib/*.sh install.sh tests/run.sh tools/*.sh
 
-      - name: Commit pins bump to main (scheduled runs)
+      - name: Commit pins bump to main (auto-detected latest)
         id: pins_commit
-        if: github.event_name == 'schedule'
+        if: github.event_name != 'push'
         env:
           NEW_VERSION: ${{ needs.plan.outputs.latest }}
           NEW_COMMIT: ${{ needs.plan.outputs.commit }}

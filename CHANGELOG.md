@@ -10,7 +10,8 @@ All notable omp-termux releases. Versions track upstream [oh-my-pi](https://gith
   now fall back to an exclusive write/copy when `link` fails with
   EACCES/EPERM/EXDEV/ENOTSUP/EOPNOTSUPP (patch 0012). Device-verified
   end-to-end 2026-12-20: omp browser tool opened https://example.com
-  headless on this release.
+  headless on this release (daemon token created by the fallback:
+  64 bytes, mode 600).
 - Fix browser detection: Termux x11 Chromium is
   `$PREFIX/bin/chromium-browser` (launcher script), not
   `$PREFIX/bin/chromium` (patch 0011). Headless launch

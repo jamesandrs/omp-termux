@@ -3,13 +3,14 @@
 All notable omp-termux releases. Versions track upstream [oh-my-pi](https://github.com/can1357/oh-my-pi);
 `-termux.<n>` is the packaging revision.
 
-## 19.8.6-termux.2 — unreleased
+## 19.8.6-termux.2 — 2026-12-20
 
 - Fix daemon/browser attach on Android: hard links are denied on
   Termux `/data`, so daemon token publish (and cross-device file move)
   now fall back to an exclusive write/copy when `link` fails with
-  EACCES/EPERM/EXDEV/ENOTSUP/EOPNOTSUPP (patch 0012). Device re-test
-  pending.
+  EACCES/EPERM/EXDEV/ENOTSUP/EOPNOTSUPP (patch 0012). Device-verified
+  end-to-end 2026-12-20: omp browser tool opened https://example.com
+  headless on this release.
 - Fix browser detection: Termux x11 Chromium is
   `$PREFIX/bin/chromium-browser` (launcher script), not
   `$PREFIX/bin/chromium` (patch 0011). Headless launch

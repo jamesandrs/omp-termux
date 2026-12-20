@@ -39,9 +39,10 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   (`apt install x11-repo && apt update && apt install chromium`, ~670 MB)
   and omp auto-detects `$PREFIX/bin/chromium-browser` (patch 0011;
   the x11 package ships no `$PREFIX/bin/chromium`). Headless launch
-  device-verified 2026-12-20 (`--headless=new --dump-dom`, exit 0;
-  dbus/inotify ERROR lines are noise); headed mode needs
-  Termux:X11 / `$DISPLAY`.
+  device-verified end-to-end 2026-12-20 on v19.8.6-termux.2: omp's
+  browser tool opened https://example.com headless (daemon attach via
+  patch 0012's hard-link fallback; dbus/inotify ERROR lines are noise).
+  Headed mode needs Termux:X11 / `$DISPLAY`; relay path untested.
   `PUPPETEER_EXECUTABLE_PATH` overrides detection. The installer can
   set this up for you — see
   [Installation script with browser tool](#installation-script-with-browser-tool).

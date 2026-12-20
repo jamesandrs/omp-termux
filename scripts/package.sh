@@ -42,7 +42,10 @@ Description: oh-my-pi (omp) AI coding agent, native bionic build for Termux.
  Built from oh-my-pi $OMP_VERSION by omp-termux.
 EOF
 deb="$DIST_DIR/${PKG_NAME}_${version_suffix}_aarch64.deb"
-dpkg-deb --build --root-owner-group "$deb_root" "$deb" >/dev/null
+# xz -9 extreme instead of the runner's zstd default: same payload,
+# several MB smaller (pacman xz package proved it). Costs CI CPU
+# (single-threaded xz) and ~65 MB RAM to decompress on device.
+dpkg-deb --build -Zxz -z9 -Sextreme --root-owner-group "$deb_root" "$deb" >/dev/null
 # Validation gate: a broken archive must never ship.
 dpkg-deb --info "$deb" >/dev/null || die "built .deb failed dpkg-deb --info: $deb"
 dpkg-deb --contents "$deb" >/dev/null || die "built .deb failed dpkg-deb --contents: $deb"

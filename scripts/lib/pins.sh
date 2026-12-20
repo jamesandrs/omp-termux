@@ -24,6 +24,6 @@ NDK_VERSION="${NDK_VERSION:-r30}"
 
 # Release/package identity.
 PKG_NAME="omp"
-PKGREL="${PKGREL:-2}"
+PKGREL="${PKGREL:-3}"
 MAINTAINER="${MAINTAINER:-jamesandrs}"
 TERMUX_PREFIX="/data/data/com.termux/files/usr"

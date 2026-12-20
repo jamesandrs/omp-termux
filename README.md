@@ -33,6 +33,10 @@ Known limitations (honest list, see `docs/porting-notes.md`):
 - Embeddings / tiny models / STT (`fastembed`, `onnxruntime-node`,
   sherpa-onnx) fetch glibc bindings upstream — **not supported** on Termux.
 - Desktop automation (X11/Wayland/AT-SPI) is unavailable on Android.
+- Voice/WebRTC audio, native PDF page rasterization (falls back to
+  pdftoppm/mutool/headless Chromium), and ~39 minor on-demand AST
+  grammars are gated off on Android to keep the binary smaller
+  (patch 0013); the 17 linked grammars and PDF-to-Markdown work.
 - Native clipboard is gated off; clipboard works via Termux:API
   (`termux-clipboard-get/set`, needs the Termux:API app + `apt install termux-api`).
 - Browser tool: install Chromium from the Termux x11 repo

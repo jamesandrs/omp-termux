@@ -37,6 +37,9 @@ await compileCodingAgent({
 	// as the build host's linux-x64 and the loader misses the addon.
 	target: "bun-linux-arm64-android" as never,
 	minifyIdentifiers: true,
+	// Whitespace only (patch 0013): syntax minify stays off —
+	// Function.toString semantics (puppeteer evaluate) must survive.
+	minifyWhitespace: true,
 });
 
 console.log(`compiled: ${outfile}`);

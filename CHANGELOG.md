@@ -3,6 +3,20 @@
 All notable omp-termux releases. Versions track upstream [oh-my-pi](https://github.com/can1357/oh-my-pi);
 `-termux.<n>` is the packaging revision.
 
+## Unreleased (19.8.6-termux.3)
+
+- Size: drop dead Android dependencies (patch 0013) — `omp-voice`
+  (no Android audio backend; audio/live/desktop system-audio now
+  report unavailable honestly), `hayro` PDF rasterizer (JS fallback:
+  pdftoppm → mutool → headless Chromium), `image/bmp`, and
+  `omp-ast` wasm grammars (wasmtime/cranelift; ~39 minor on-demand
+  languages unavailable on Termux, 17 linked grammars unaffected,
+  no grammar downloads attempted). Android crate graph measured
+  locally 673 → 540 names. JS bundle whitespace-minified (syntax
+  minify stays off). Packages now xz-9 extreme both formats
+  (was zstd-default deb / xz-6 pacman; costs CI CPU, ~65 MB RAM to
+  decompress on device). Not device-verified yet.
+
 ## 19.8.6-termux.2 — 2026-12-20
 
 - Fix daemon/browser attach on Android: hard links are denied on

@@ -82,7 +82,9 @@ mkdir -p "$(dirname "$out")"
 # the data/ tree recursively so directory entries exist, exactly like
 # official termux-pacman packages (verified against termux-exec from
 # service.termux-pacman.dev, 2026-12-18).
-tar --sort=name --owner=0 --group=0 --numeric-owner \
+# XZ_OPT=-9e: max xz preset (was tar's default -6). Costs CI CPU
+# (single-threaded) and ~65 MB RAM to decompress on device.
+XZ_OPT="-9e" tar --sort=name --owner=0 --group=0 --numeric-owner \
   --mtime="@$builddate" -cJf "$out" -C "$stage" .BUILDINFO .MTREE .PKGINFO data
 
 # --- validation gate: a broken archive must never ship ---

@@ -3,6 +3,10 @@
 All notable omp-termux releases. Versions track upstream [oh-my-pi](https://github.com/can1357/oh-my-pi);
 `-termux.<n>` is the packaging revision.
 
+## 19.8.6-termux.1 — 2026-12-20
+
+- oh-my-pi 19.8.6 (upstream `d2bc257`); 11-patch series applies cleanly.
+
 ## 19.8.4-termux.1 — 2026-12-19
 
 - oh-my-pi 19.8.4 (upstream `8894f6f`); 11-patch series applies cleanly.

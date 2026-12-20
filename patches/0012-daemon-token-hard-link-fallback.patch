@@ -1,0 +1,71 @@
+diff --git a/packages/coding-agent/src/daemon/client.ts b/packages/coding-agent/src/daemon/client.ts
+index cb7f722..af6f5b1 100644
+--- a/packages/coding-agent/src/daemon/client.ts
++++ b/packages/coding-agent/src/daemon/client.ts
+@@ -178,7 +178,8 @@ async function readToken(): Promise<string | undefined> {
+ 
+ /**
+  * Read the token, creating it when absent. The file is published with a hard
+- * link from a private temp file, so a reader never sees it half-written; the
++ * link from a private temp file, so a reader never sees it half-written
++ * (exclusive `wx` write where hard links are denied, e.g. Android); the
+  * daemon (`server.ts`) creates it with `wx` and may leave it empty briefly,
+  * which is retried here.
+  */
+@@ -196,7 +197,27 @@ async function readOrCreateToken(): Promise<string> {
+ 				await fs.link(temp, tokenPath);
+ 				return token;
+ 			} catch (error) {
+-				if (!isEexist(error)) throw error;
++				if (isEexist(error)) {
++					// Another creator won; loop re-reads its token.
++				} else if (
++					isEacces(error) ||
++					hasFsCode(error, "EPERM") ||
++					hasFsCode(error, "EXDEV") ||
++					hasFsCode(error, "ENOTSUP") ||
++					hasFsCode(error, "EOPNOTSUPP")
++				) {
++					// Hard links are denied on Android/Termux (/data), so publish
++					// exclusively with wx instead, like the daemon server does.
++					// Readers already retry an empty token file.
++					try {
++						await fs.writeFile(tokenPath, token, { mode: 0o600, flag: "wx" });
++						return token;
++					} catch (fallbackError) {
++						if (!isEexist(fallbackError)) throw fallbackError;
++					}
++				} else {
++					throw error;
++				}
+ 			} finally {
+ 				await fs.rm(temp, { force: true });
+ 			}
+diff --git a/packages/coding-agent/src/utils/atomic-file.ts b/packages/coding-agent/src/utils/atomic-file.ts
+index d0f30b5..a63bbfd 100644
+--- a/packages/coding-agent/src/utils/atomic-file.ts
++++ b/packages/coding-agent/src/utils/atomic-file.ts
+@@ -160,7 +160,22 @@ export async function moveFileAcrossDevices(source: string, destination: string)
+ 			} finally {
+ 				fs.closeSync(fd);
+ 			}
+-			fs.linkSync(staging, destination);
++			try {
++				fs.linkSync(staging, destination);
++			} catch (error) {
++				// Hard links are denied on Android/Termux (/data); fall back to
++				// an exclusive copy, which still refuses an existing destination.
++				if (
++					!hasFsCode(error, "EACCES") &&
++					!hasFsCode(error, "EPERM") &&
++					!hasFsCode(error, "EXDEV") &&
++					!hasFsCode(error, "ENOTSUP") &&
++					!hasFsCode(error, "EOPNOTSUPP")
++				) {
++					throw error;
++				}
++				fs.copyFileSync(staging, destination, fs.constants.COPYFILE_EXCL);
++			}
+ 			try {
+ 				fs.unlinkSync(source);
+ 			} catch (error) {

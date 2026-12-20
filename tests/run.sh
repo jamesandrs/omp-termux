@@ -72,6 +72,8 @@ check "check-upstream: no downgrade" bash -c \
 echo '{"tag_name":"v99.0.0"}' >"$mock/new.json"
 check "check-upstream: newer detected" bash -c \
   "UPSTREAM_RELEASE_JSON='$mock/new.json' UPSTREAM_TAG_COMMIT=0123456789abcdef0123456789abcdef01234567 bash '$ROOT_DIR/scripts/check-upstream.sh' | grep -q update_available=true"
+check "resolve-upstream: latest version+commit" bash -c \
+  "UPSTREAM_RELEASE_JSON='$mock/new.json' UPSTREAM_TAG_COMMIT=0123456789abcdef0123456789abcdef01234567 bash '$ROOT_DIR/scripts/resolve-upstream.sh' | grep -qx 'OMP_VERSION=99.0.0'"
 rm -rf "$mock"
 
 # make-apt-repo.sh with a dummy .deb (skips gracefully without dpkg-deb).

@@ -15,7 +15,7 @@ set -euo pipefail
 # Output (key=value lines, also appended to $GITHUB_OUTPUT when set):
 #   current=<pinned version>  latest=<upstream version>  tag=<tag>
 #   update_available=true|false
-#   commit=<tag commit>       (only when update_available=true)
+#   commit=<tag commit>       (always; latest release commit)
 source "$(dirname "$0")/lib/common.sh"
 
 api_url="${UPSTREAM_API_URL:-https://api.github.com/repos/can1357/oh-my-pi/releases/latest}"
@@ -50,13 +50,6 @@ emit latest "$latest"
 emit tag "$tag"
 
 # Newer only if strictly greater in version order (never downgrade).
-newest="$(printf '%s\n%s\n' "$OMP_VERSION" "$latest" | sort -V | tail -1)"
-if [[ "$latest" == "$OMP_VERSION" || "$newest" != "$latest" ]]; then
-  emit update_available false
-  log "upstream $latest <= pinned $OMP_VERSION; nothing to do"
-  exit 0
-fi
-
 commit="${UPSTREAM_TAG_COMMIT:-}"
 if [[ -z "$commit" ]]; then
   require_cmd git
@@ -65,7 +58,14 @@ if [[ -z "$commit" ]]; then
   [[ -n "$commit" ]] || commit="$(git ls-remote "$OMP_REPO" "refs/tags/$tag" | cut -f1)"
 fi
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "could not resolve commit for upstream tag $tag"
+emit commit "$commit"
+
+newest="$(printf '%s\n%s\n' "$OMP_VERSION" "$latest" | sort -V | tail -1)"
+if [[ "$latest" == "$OMP_VERSION" || "$newest" != "$latest" ]]; then
+  emit update_available false
+  log "upstream $latest <= pinned $OMP_VERSION; nothing to do"
+  exit 0
+fi
 
 emit update_available true
-emit commit "$commit"
 log "upstream update available: $OMP_VERSION -> $latest ($tag @ $commit)"

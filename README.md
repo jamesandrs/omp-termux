@@ -37,8 +37,11 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   (`termux-clipboard-get/set`, needs the Termux:API app + `apt install termux-api`).
 - Browser tool: install Chromium from the Termux x11 repo
   (`apt install x11-repo && apt update && apt install chromium`, ~670 MB)
-  and omp auto-detects `$PREFIX/bin/chromium` (patch 0011). Headless
-  needs no X server; headed mode needs Termux:X11 running.
+  and omp auto-detects `$PREFIX/bin/chromium-browser` (patch 0011;
+  the x11 package ships no `$PREFIX/bin/chromium`). Headless launch
+  device-verified 2026-12-20 (`--headless=new --dump-dom`, exit 0;
+  dbus/inotify ERROR lines are noise); headed mode needs
+  Termux:X11 / `$DISPLAY`.
   `PUPPETEER_EXECUTABLE_PATH` overrides detection. The installer can
   set this up for you — see
   [Installation script with browser tool](#installation-script-with-browser-tool).

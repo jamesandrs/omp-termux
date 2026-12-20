@@ -10,6 +10,11 @@ All notable omp-termux releases. Versions track upstream [oh-my-pi](https://gith
   now fall back to an exclusive write/copy when `link` fails with
   EACCES/EPERM/EXDEV/ENOTSUP/EOPNOTSUPP (patch 0012). Device re-test
   pending.
+- Fix browser detection: Termux x11 Chromium is
+  `$PREFIX/bin/chromium-browser` (launcher script), not
+  `$PREFIX/bin/chromium` (patch 0011). Headless launch
+  device-verified 2026-12-20 (`--headless=new --no-sandbox
+  --disable-gpu --disable-dev-shm-usage --dump-dom`, exit 0).
 
 ## 19.8.6-termux.1 — 2026-12-20
 

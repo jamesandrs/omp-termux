@@ -166,7 +166,7 @@ if [ "$BROWSER" = "1" ]; then
   apt install -y x11-repo
   apt update
   apt install -y chromium
-  printf 'Browser tool ready: omp auto-detects %s/bin/chromium\n' "$PREFIX"
+  printf 'Browser tool ready: omp auto-detects %s/bin/chromium-browser\n' "$PREFIX"
 fi
 
 "$PREFIX/bin/omp" --version \

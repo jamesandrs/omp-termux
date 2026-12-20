@@ -2,12 +2,13 @@ diff --git a/packages/coding-agent/src/tools/browser/launch.ts b/packages/coding
 index 8f282c9..2be8766 100644
 --- a/packages/coding-agent/src/tools/browser/launch.ts
 +++ b/packages/coding-agent/src/tools/browser/launch.ts
-@@ -877,12 +877,19 @@ function systemChromiumCandidates(
+@@ -877,12 +877,20 @@ function systemChromiumCandidates(
  			}
  			break;
  		}
 +		// Termux/Android: system Chromium comes from the x11 repo
-+		// (`apt install x11-repo chromium`, $PREFIX/bin/chromium);
++		// (`apt install x11-repo chromium`, $PREFIX/bin/chromium-browser
++		// launcher script; there is no $PREFIX/bin/chromium on Termux);
 +		// Chrome for Testing ships no android/arm64 build to download.
 +		case "android":
  		case "linux": {
@@ -17,7 +18,7 @@ index 8f282c9..2be8766 100644
  				if (found) candidates.push(found);
  			}
 +			if (process.env.PREFIX) {
-+				candidates.push(`${process.env.PREFIX}/bin/chromium`);
++				candidates.push(`${process.env.PREFIX}/bin/chromium-browser`, `${process.env.PREFIX}/bin/chromium`);
 +			}
  			candidates.push(
  				"/usr/bin/google-chrome-stable",

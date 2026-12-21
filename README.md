@@ -176,10 +176,10 @@ only (`.deb` + `.pkg.tar.xz`) — no plain archive duplicating them.
 
 - A **daily scheduled workflow** (00:00 UTC) checks [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi)
   for a newer
-  release. If one exists, it bumps the pins, builds, publishes a GitHub
+  release. If one exists, it resolves the latest upstream version (no manual pin), builds, publishes a GitHub
   release (`v<version>-termux.1`, with `.deb`, `.pkg.tar.xz`,
   `SHA256SUMS`, plus the apt/pacman repo indices as release assets),
-  and commits the pins bump. If
+  and commits the resolved version record to `scripts/lib/pins.sh`. If
   upstream is unchanged, it exits without building. If the patch series
   no longer applies, the run fails and publishes nothing (log tail in
   the run summary, full `build.log` as an artifact; no issue is opened).
@@ -206,8 +206,8 @@ make build        # fetch + patch + natives + compile + verify
 make package      # .deb + pacman pkg + SHA256SUMS under dist/
 ```
 
-Pins live in `scripts/lib/pins.sh` (oh-my-pi commit/version, Bun version,
-Android API level). The patch series is anchored to the pinned tree and
+`scripts/lib/pins.sh` is the generated record / offline fallback (never hand-bump the upstream version — builds resolve latest at run time via `scripts/resolve-upstream.sh`) (oh-my-pi commit/version, Bun version,
+Android API level). The patch series is anchored to the resolved upstream tree and
 `scripts/apply-patches.sh` fails loud when an anchor drifts — never
 silent-skip a patch and ship a broken binary. See `CONTRIBUTING.md`.
 

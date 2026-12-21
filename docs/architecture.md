@@ -94,8 +94,8 @@ Key choices:
   SHA-256-verified direct-download fallback.
 - **Daily auto-release**: the scheduled workflow runs at 00:00 UTC
   `scripts/check-upstream.sh` against [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) releases.
-  Newer upstream → bump `scripts/lib/pins.sh`, build, publish GitHub
-  release `v<ver>-termux.1`, update both repos, commit the pins bump.
+  Newer upstream → resolve latest (no manual pin), build, publish GitHub
+  release `v<ver>-termux.1`, update both repos, commit the resolved record.
   Unchanged → exit before building. Patch drift → failed run, no
   release, no issue opened (log in the run summary/artifact). Manual dispatch builds an artifact only; release tags build,
   publish, and update both repos. Commits never trigger builds.

@@ -1,5 +1,8 @@
-# pins.sh — single source of truth for omp-termux build inputs.
-# Bump deliberately: patches/ are anchored to OMP_COMMIT and
+# pins.sh — GENERATED RECORD / offline fallback for omp-termux build inputs.
+# Do NOT hand-bump the upstream version/commit: builds and the daily
+# check resolve the latest upstream release purely at run time
+# (scripts/resolve-upstream.sh); the workflow commits the resolved
+# values back here as a record. patches/ are anchored to OMP_COMMIT and
 # scripts/apply-patches.sh hard-fails when an anchor drifts.
 
 # oh-my-pi upstream can1357/oh-my-pi. The daily scheduled workflow bumps

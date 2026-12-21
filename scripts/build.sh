@@ -6,11 +6,12 @@ set -euo pipefail
 # Auto-detect latest upstream release unless explicitly pinned:
 # OMP_PINNED=1 or OMP_VERSION in env keeps pins.sh values.
 _explicit_version="${OMP_VERSION:-}"
+_explicit_artifact_dir="${ARTIFACT_DIR:-}"
 source "$(dirname "$0")/lib/common.sh"
 if [[ "${OMP_PINNED:-0}" != "1" && -z "$_explicit_version" ]]; then
   eval "$("$ROOT_DIR/scripts/resolve-upstream.sh")"
   export OMP_VERSION OMP_COMMIT
-  ARTIFACT_DIR="${ARTIFACT_DIR:-$BUILD_DIR/artifacts/$OMP_VERSION}"
+  ARTIFACT_DIR="${_explicit_artifact_dir:-$BUILD_DIR/artifacts/$OMP_VERSION}"
   log "auto-detected latest upstream: omp $OMP_VERSION ($OMP_COMMIT)"
 fi
 

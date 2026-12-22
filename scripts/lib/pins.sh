@@ -7,9 +7,9 @@
 
 # oh-my-pi upstream can1357/oh-my-pi. The daily scheduled workflow bumps
 # OMP_VERSION/OMP_COMMIT automatically when upstream publishes a release.
-OMP_VERSION="${OMP_VERSION:-19.8.6}"
+OMP_VERSION="${OMP_VERSION:-19.8.8}"
 OMP_REPO="${OMP_REPO:-https://github.com/can1357/oh-my-pi.git}"
-OMP_COMMIT="${OMP_COMMIT:-d2bc257862d32a378efb5d776714949235aa3153}"
+OMP_COMMIT="${OMP_COMMIT:-70577af35713198c959a130d1bc7b650e6d0d3ad}"
 
 # Bun: host compiler and Android runtime template MUST be the same version —
 # Bun.build emits bytecode for the host version and embeds it into the
@@ -27,6 +27,6 @@ NDK_VERSION="${NDK_VERSION:-r30}"
 
 # Release/package identity.
 PKG_NAME="omp"
-PKGREL="${PKGREL:-3}"
+PKGREL="${PKGREL:-1}"
 MAINTAINER="${MAINTAINER:-jamesandrs}"
 TERMUX_PREFIX="/data/data/com.termux/files/usr"

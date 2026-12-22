@@ -51,13 +51,15 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
 diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
 --- a/crates/natives/src/audio.rs
 +++ b/crates/natives/src/audio.rs
-@@ -12,10 +12,88 @@
+@@ -12,12 +12,101 @@
  	threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode, UnknownReturnValue},
  };
  use napi_derive::napi;
 +#[cfg(not(target_os = "android"))]
  use omp_voice::{
- 	audio::{CaptureOptions, CaptureStream, PlaybackState, PlaybackStream},
+ 	audio::{
+ 		CaptureOpened, CaptureOptions, CaptureStream, PlaybackState, PlaybackStream, open_capture,
+ 	},
  	device,
  };
 +// Android/Termux has no omp-voice audio backend (patch 0013 gates the
@@ -75,14 +77,6 @@ diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
 +	}
 +	pub struct CaptureStream;
 +	impl CaptureStream {
-+		pub fn start(
-+			_sample_rate: u32,
-+			_options: CaptureOptions,
-+			_on_audio: impl Fn(&[f32]) + Send + 'static,
-+		) -> Result<Self, String> {
-+			Err(UNAVAILABLE.into())
-+		}
-+
 +		pub fn stop(&mut self) -> Result<(), String> {
 +			Ok(())
 +		}
@@ -134,13 +128,32 @@ diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
 +			Err(super::UNAVAILABLE.into())
 +		}
 +	}
++	/// Mirrors `omp_voice::audio::CaptureOpened` (19.8.8 moved the opener
++	/// into omp-voice); the open always fails honestly on Android.
++	pub type CaptureOpened<T> = Result<(CaptureStream, T), String>;
++
++	pub fn open_capture<Factory, OnAudio>(
++		_sample_rate: u32,
++		_options: CaptureOptions,
++		_factory: Factory,
++	) -> tokio::sync::oneshot::Receiver<CaptureOpened<()>>
++	where
++		Factory: FnOnce() -> Option<(OnAudio, ())>,
++		OnAudio: Fn(&[f32]) + Send + 'static,
++	{
++		let (done, opened) = tokio::sync::oneshot::channel();
++		let _ = done.send(Err(UNAVAILABLE.into()));
++		opened
++	}
 +}
 +#[cfg(target_os = "android")]
-+use android_stub::{CaptureOptions, CaptureStream, PlaybackState, PlaybackStream, device};
++use android_stub::{
++	CaptureOpened, CaptureOptions, CaptureStream, PlaybackState, PlaybackStream, device, open_capture,
++};
  use parking_lot::Mutex;
  use tokio::sync::oneshot;
  use tokio_util::sync::CancellationToken;
-@@ -114,7 +192,7 @@
+@@ -65,7 +154,7 @@
  /// `AudioCapture.open`'s `deviceId` and `LiveWebRtcPeer`'s `outputDeviceId`.
  #[napi]
  pub fn list_audio_devices() -> Result<AudioDevices> {

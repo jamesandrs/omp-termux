@@ -3,6 +3,15 @@
 All notable omp-termux releases. Versions track upstream [oh-my-pi](https://github.com/can1357/oh-my-pi);
 `-termux.<n>` is the packaging revision.
 
+## Unreleased
+
+- Fix patch 0013 anchor drift against oh-my-pi 19.8.8: upstream moved
+  the microphone opener into `omp-voice` (`open_capture` /
+  `CaptureOpened`), so the Android audio stub now mirrors that surface
+  and fails honestly. Series re-verified locally (applies clean,
+  `cargo check` Android target passes, 70 warnings = baseline);
+  not device-verified on 19.8.8 yet.
+
 ## 19.8.6-termux.3 — 2026-12-20
 
 - Size: drop dead Android dependencies (patch 0013) — `omp-voice`

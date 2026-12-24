@@ -1,7 +1,7 @@
 diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
 --- a/crates/natives/Cargo.toml
 +++ b/crates/natives/Cargo.toml
-@@ -26,7 +26,6 @@
+@@ -26,7 +26,6 @@ grep-matcher.workspace = true
  futures.workspace = true
  # Already in the graph via omp-builtins; git-ignore rules for the shell's file change reports.
  ignore.workspace = true
@@ -9,7 +9,7 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
  # Already in the graph via omp-shell; transcript timestamps and local days for archive scans.
  jiff.workspace = true
  resvg.workspace = true
-@@ -39,11 +38,10 @@
+@@ -39,11 +38,10 @@ log = "0.4"
  memchr = "2.8.3"
  omp-vcs.workspace = true
  parking_lot.workspace = true
@@ -22,7 +22,7 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
  omp-builtins.workspace = true
  omp-diff.workspace = true
  omp-edit.workspace = true
-@@ -52,7 +50,6 @@
+@@ -52,7 +50,6 @@ omp-iso.workspace = true
  omp-predict.workspace = true
  omp-shell.workspace = true
  omp-vfs.workspace = true
@@ -30,7 +30,7 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
  omp-web.workspace = true
  ptts.workspace = true
  png.workspace = true
-@@ -178,3 +175,17 @@
+@@ -178,3 +175,17 @@ two-face.workspace = true
  [package.metadata.cargo-machete]
  # Feature activation only: no code names zune-jpeg.
  ignored = ["zune-jpeg"]
@@ -51,7 +51,7 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
 diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
 --- a/crates/natives/src/audio.rs
 +++ b/crates/natives/src/audio.rs
-@@ -12,12 +12,101 @@
+@@ -12,12 +12,101 @@ use napi::{
  	threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode, UnknownReturnValue},
  };
  use napi_derive::napi;
@@ -153,7 +153,7 @@ diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
  use parking_lot::Mutex;
  use tokio::sync::oneshot;
  use tokio_util::sync::CancellationToken;
-@@ -65,7 +154,7 @@
+@@ -62,7 +151,7 @@ pub struct AudioDevices {
  /// `AudioCapture.open`'s `deviceId` and `LiveWebRtcPeer`'s `outputDeviceId`.
  #[napi]
  pub fn list_audio_devices() -> Result<AudioDevices> {
@@ -162,16 +162,123 @@ diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
  		devices
  			.map(|devices| devices.into_iter().map(AudioDevice::from).collect())
  			.map_err(Error::from_reason)
+diff --git a/crates/natives/src/desktop/feature_caps.rs b/crates/natives/src/desktop/feature_caps.rs
+--- a/crates/natives/src/desktop/feature_caps.rs
++++ b/crates/natives/src/desktop/feature_caps.rs
+@@ -73,7 +73,7 @@ impl Worker {
+ 			vec![]
+ 		};
+ 		let system_audio = cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux"))
+-			&& !omp_voice::loopback::backend_status().starts_with("Unsupported");
++			&& !super::system_audio::backend_status().starts_with("Unsupported");
+ 		#[cfg(target_os = "macos")]
+ 		let system_audio = system_audio && super::system_audio::macos_unavailable().is_none();
+ 		Ok(DesktopFeatureCapabilities {
+diff --git a/crates/natives/src/desktop/mod.rs b/crates/natives/src/desktop/mod.rs
+--- a/crates/natives/src/desktop/mod.rs
++++ b/crates/natives/src/desktop/mod.rs
+@@ -2795,7 +2795,10 @@ struct Lifecycle {
+ }
+ struct SessionCore {
+ 	viewer_grant:      Arc<viewer::ViewerGrant>,
++	#[cfg(not(target_os = "android"))]
+ 	system_audio:      omp_voice::loopback::Recorder,
++	#[cfg(target_os = "android")]
++	system_audio:      system_audio::Recorder,
+ 	selector:          DisplaySelector,
+ 	lifecycle:         Mutex<Lifecycle>,
+ 	capabilities:      Arc<Mutex<Option<DesktopCapabilities>>>,
+diff --git a/crates/natives/src/desktop/system_audio.rs b/crates/natives/src/desktop/system_audio.rs
+--- a/crates/natives/src/desktop/system_audio.rs
++++ b/crates/natives/src/desktop/system_audio.rs
+@@ -11,6 +11,51 @@ use napi_derive::napi;
+ use super::{DesktopError, DesktopSession};
+ use crate::task;
+ 
++/// System-output backend description without opening a device.
++/// Android/Termux has no omp-voice backend (patch 0013 gates it off).
++#[cfg(not(target_os = "android"))]
++pub(super) fn backend_status() -> &'static str {
++	omp_voice::loopback::backend_status()
++}
++#[cfg(target_os = "android")]
++pub(super) fn backend_status() -> &'static str {
++	"Unsupported: no system-output backend on Android/Termux"
++}
++
++/// Android stand-in for `omp_voice::loopback::Recorder` (patch 0013):
++/// reservation always fails honestly, nothing records.
++#[cfg(target_os = "android")]
++#[derive(Default)]
++pub(super) struct Recorder;
++#[cfg(target_os = "android")]
++pub(super) struct Recording;
++#[cfg(target_os = "android")]
++impl Recorder {
++	pub(super) fn reserve(
++		&self,
++		_scope: &str,
++		_approved: bool,
++		_duration_ms: u32,
++		_max_bytes: u32,
++	) -> std::result::Result<Recording, String> {
++		Err(backend_status().into())
++	}
++
++	pub(super) fn stop(&self) -> bool {
++		false
++	}
++}
++#[cfg(target_os = "android")]
++impl Recording {
++	pub(super) fn record(
++		self,
++		_helper: Option<&std::path::Path>,
++		_cancelled: impl Fn() -> bool,
++	) -> std::result::Result<Vec<u8>, String> {
++		Err(backend_status().into())
++	}
++}
++
+ #[cfg(target_os = "macos")]
+ pub(super) fn macos_unavailable() -> Option<&'static str> {
+ 	if objc2_foundation::NSProcessInfo::processInfo()
+@@ -38,7 +83,7 @@ impl DesktopSession {
+ 		if let Some(reason) = macos_unavailable() {
+ 			return reason.into();
+ 		}
+-		omp_voice::loopback::backend_status().to_owned()
++		backend_status().to_owned()
+ 	}
+ 
+ 	/// Record the system render mix in memory. The buffer is a complete stereo
+diff --git a/crates/natives/src/grammars.rs b/crates/natives/src/grammars.rs
+--- a/crates/natives/src/grammars.rs
++++ b/crates/natives/src/grammars.rs
+@@ -48,6 +48,12 @@ pub fn set_grammar_dir(dir: String) {
+ /// built-in or unknown languages.
+ #[napi]
+ pub fn wasm_grammar_for(query: WasmGrammarQuery) -> Option<WasmGrammarInfo> {
++	// Android/Termux builds omp-ast without wasm grammars (patch 0013:
++	// wasmtime/cranelift gated off), so report none and the host never
++	// downloads a grammar the addon cannot load. Linked grammars work.
++	if cfg!(target_os = "android") {
++		return None;
++	}
+ 	let lang = match query
+ 		.lang
+ 		.as_deref()
 diff --git a/crates/natives/src/live.rs b/crates/natives/src/live.rs
 --- a/crates/natives/src/live.rs
 +++ b/crates/natives/src/live.rs
-@@ -12,9 +12,136 @@
+@@ -13,10 +13,179 @@ use napi::{
  	threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode, UnknownReturnValue},
  };
  use napi_derive::napi;
 +#[cfg(not(target_os = "android"))]
  use omp_voice::live::{
- 	AudioProcessing, DEFAULT_OPEN_TIMEOUT_MS, LiveCallbacks, LiveOptions, LivePeerCore, OpusTocStats,
+ 	AudioProcessing, DEFAULT_OPEN_TIMEOUT_MS, LiveCallbacks, LiveOptions, LivePeerCore,
+ 	OpusTocStats, SocketAudioCallbacks, SocketAudioCore, SocketAudioOptions,
  };
 +// Android/Termux has no omp-voice backend (patch 0013 gates the crate
 +// off); this stub keeps the N-API surface and fails honestly.
@@ -289,10 +396,52 @@ diff --git a/crates/natives/src/live.rs b/crates/natives/src/live.rs
 +			true
 +		}
 +	}
++	#[allow(dead_code)]
++	pub struct SocketAudioOptions {
++		pub input_device:  Option<String>,
++		pub output_device: Option<String>,
++		pub processing:    AudioProcessing,
++	}
++	impl Default for SocketAudioOptions {
++		fn default() -> Self {
++			Self { input_device: None, output_device: None, processing: AudioProcessing::default() }
++		}
++	}
++	#[allow(dead_code)]
++	pub struct SocketAudioCallbacks {
++		pub packet:  Box<dyn Fn(&[u8]) + Send + Sync>,
++		pub levels:  Box<dyn Fn(f64, f64) + Send + Sync>,
++		pub failure: Box<dyn Fn(String) + Send + Sync>,
++	}
++	pub struct SocketAudioCore;
++	impl SocketAudioCore {
++		pub fn new(_callbacks: SocketAudioCallbacks, _options: SocketAudioOptions) -> Self {
++			Self
++		}
++
++		pub async fn open(&self) -> Result<(), String> {
++			Err(UNAVAILABLE.into())
++		}
++
++		pub fn play(&self, _packet: &[u8]) {}
++
++		pub fn clear(&self) -> f64 {
++			0.0
++		}
++
++		pub fn queued_ms(&self) -> f64 {
++			0.0
++		}
++
++		pub fn set_muted(&self, _muted: bool) {}
++
++		pub async fn close(&self) {}
++	}
 +}
 +#[cfg(target_os = "android")]
 +use android_stub::{
 +	AudioProcessing, DEFAULT_OPEN_TIMEOUT_MS, LiveCallbacks, LiveOptions, LivePeerCore, OpusTocStats,
++	SocketAudioCallbacks, SocketAudioCore, SocketAudioOptions,
 +};
 +
 +#[cfg(not(target_os = "android"))]
@@ -302,7 +451,7 @@ diff --git a/crates/natives/src/live.rs b/crates/natives/src/live.rs
  
  type StringCallback = ThreadsafeFunction<String, UnknownReturnValue>;
  type LevelsCallback = ThreadsafeFunction<LiveLevels, UnknownReturnValue>;
-@@ -200,7 +327,7 @@
+@@ -218,7 +387,7 @@ pub struct LiveAudioStats {
  }
  
  impl LiveAudioStats {
@@ -311,22 +460,6 @@ diff --git a/crates/natives/src/live.rs b/crates/natives/src/live.rs
  		let OpusTocStats { modes, bandwidths, frame_durations, stereo_packets } = stats.opus;
  		let count = |value: u64| value as f64;
  		Self {
-diff --git a/crates/natives/src/grammars.rs b/crates/natives/src/grammars.rs
---- a/crates/natives/src/grammars.rs
-+++ b/crates/natives/src/grammars.rs
-@@ -48,6 +48,12 @@
- /// built-in or unknown languages.
- #[napi]
- pub fn wasm_grammar_for(query: WasmGrammarQuery) -> Option<WasmGrammarInfo> {
-+	// Android/Termux builds omp-ast without wasm grammars (patch 0013:
-+	// wasmtime/cranelift gated off), so report none and the host never
-+	// downloads a grammar the addon cannot load. Linked grammars work.
-+	if cfg!(target_os = "android") {
-+		return None;
-+	}
- 	let lang = match query
- 		.lang
- 		.as_deref()
 diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
 --- a/crates/natives/src/pdf/render.rs
 +++ b/crates/natives/src/pdf/render.rs
@@ -338,7 +471,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  use hayro::{
  	RenderCache, RenderSettings,
  	hayro_interpret::{InterpreterSettings, util::TransformExt},
-@@ -20,6 +21,7 @@
+@@ -20,6 +21,7 @@ use napi_derive::napi;
  use crate::task;
  
  /// Longest accepted output side; bounds the render surface at 8192² pixels.
@@ -346,7 +479,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  const MAX_LONG_SIDE_PX: u32 = 8192;
  
  /// One rendered PDF page.
-@@ -43,8 +45,10 @@
+@@ -43,8 +45,10 @@ pub struct RenderError {
  }
  
  /// The requested page does not exist in the document.
@@ -357,7 +490,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  const ERR_PDF_LOAD: &str = "ERR_PDF_LOAD";
  /// The page loaded but could not be rendered or encoded.
  const ERR_PDF_RENDER: &str = "ERR_PDF_RENDER";
-@@ -89,6 +93,18 @@
+@@ -89,6 +93,18 @@ pub fn render_pdf_page(path: String, page: u32, long_side_px: u32) -> Promise<Pd
  }
  
  fn render_page(data: Vec<u8>, page: u32, long_side_px: u32) -> Result<PdfPageImage, RenderError> {
@@ -376,7 +509,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  	if !(1..=MAX_LONG_SIDE_PX).contains(&long_side_px) {
  		return Err(RenderError::new(
  			ERR_PDF_RENDER,
-@@ -157,9 +173,10 @@
+@@ -157,9 +173,10 @@ fn render_page(data: Vec<u8>, page: u32, long_side_px: u32) -> Result<PdfPageIma
  		height: u32::from(height),
  		page_count,
  	})
@@ -388,100 +521,10 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  mod tests {
  	use super::*;
  	use crate::pdf::tests::pdf_fixture;
-diff --git a/crates/natives/src/desktop/mod.rs b/crates/natives/src/desktop/mod.rs
---- a/crates/natives/src/desktop/mod.rs
-+++ b/crates/natives/src/desktop/mod.rs
-@@ -2785,7 +2785,10 @@
- }
- struct SessionCore {
- 	viewer_grant:      Arc<viewer::ViewerGrant>,
-+	#[cfg(not(target_os = "android"))]
- 	system_audio:      omp_voice::loopback::Recorder,
-+	#[cfg(target_os = "android")]
-+	system_audio:      system_audio::Recorder,
- 	selector:          DisplaySelector,
- 	lifecycle:         Mutex<Lifecycle>,
- 	capabilities:      Arc<Mutex<Option<DesktopCapabilities>>>,
-diff --git a/crates/natives/src/desktop/system_audio.rs b/crates/natives/src/desktop/system_audio.rs
---- a/crates/natives/src/desktop/system_audio.rs
-+++ b/crates/natives/src/desktop/system_audio.rs
-@@ -11,6 +11,51 @@
- use super::{DesktopError, DesktopSession};
- use crate::task;
- 
-+/// System-output backend description without opening a device.
-+/// Android/Termux has no omp-voice backend (patch 0013 gates it off).
-+#[cfg(not(target_os = "android"))]
-+pub(super) fn backend_status() -> &'static str {
-+	omp_voice::loopback::backend_status()
-+}
-+#[cfg(target_os = "android")]
-+pub(super) fn backend_status() -> &'static str {
-+	"Unsupported: no system-output backend on Android/Termux"
-+}
-+
-+/// Android stand-in for `omp_voice::loopback::Recorder` (patch 0013):
-+/// reservation always fails honestly, nothing records.
-+#[cfg(target_os = "android")]
-+#[derive(Default)]
-+pub(super) struct Recorder;
-+#[cfg(target_os = "android")]
-+pub(super) struct Recording;
-+#[cfg(target_os = "android")]
-+impl Recorder {
-+	pub(super) fn reserve(
-+		&self,
-+		_scope: &str,
-+		_approved: bool,
-+		_duration_ms: u32,
-+		_max_bytes: u32,
-+	) -> std::result::Result<Recording, String> {
-+		Err(backend_status().into())
-+	}
-+
-+	pub(super) fn stop(&self) -> bool {
-+		false
-+	}
-+}
-+#[cfg(target_os = "android")]
-+impl Recording {
-+	pub(super) fn record(
-+		self,
-+		_helper: Option<&std::path::Path>,
-+		_cancelled: impl Fn() -> bool,
-+	) -> std::result::Result<Vec<u8>, String> {
-+		Err(backend_status().into())
-+	}
-+}
-+
- #[cfg(target_os = "macos")]
- pub(super) fn macos_unavailable() -> Option<&'static str> {
- 	if objc2_foundation::NSProcessInfo::processInfo()
-@@ -38,7 +83,7 @@
- 		if let Some(reason) = macos_unavailable() {
- 			return reason.into();
- 		}
--		omp_voice::loopback::backend_status().to_owned()
-+		backend_status().to_owned()
- 	}
- 
- 	/// Record the system render mix in memory. The buffer is a complete stereo
-diff --git a/crates/natives/src/desktop/feature_caps.rs b/crates/natives/src/desktop/feature_caps.rs
---- a/crates/natives/src/desktop/feature_caps.rs
-+++ b/crates/natives/src/desktop/feature_caps.rs
-@@ -73,7 +73,7 @@
- 			vec![]
- 		};
- 		let system_audio = cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux"))
--			&& !omp_voice::loopback::backend_status().starts_with("Unsupported");
-+			&& !super::system_audio::backend_status().starts_with("Unsupported");
- 		#[cfg(target_os = "macos")]
- 		let system_audio = system_audio && super::system_audio::macos_unavailable().is_none();
- 		Ok(DesktopFeatureCapabilities {
 diff --git a/packages/coding-agent/scripts/compile-binary.ts b/packages/coding-agent/scripts/compile-binary.ts
 --- a/packages/coding-agent/scripts/compile-binary.ts
 +++ b/packages/coding-agent/scripts/compile-binary.ts
-@@ -36,6 +36,8 @@
+@@ -36,6 +36,8 @@ export interface CodingAgentCompileOptions {
  	readonly executablePath?: string;
  	/** Match release builds that minify identifiers while retaining names. */
  	readonly minifyIdentifiers?: boolean;
@@ -490,7 +533,7 @@ diff --git a/packages/coding-agent/scripts/compile-binary.ts b/packages/coding-a
  	/** Disable Bun's built-in Darwin signing before the caller re-signs. */
  	readonly skipBuiltinCodesign?: boolean;
  }
-@@ -87,6 +89,7 @@
+@@ -87,6 +89,7 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
  			naming: { chunk: "chunks/[dir]/[name]-[hash].[ext]" },
  			minify: {
  				identifiers: options.minifyIdentifiers ?? false,

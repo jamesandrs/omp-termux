@@ -5,6 +5,18 @@ All notable omp-termux releases. Versions track upstream [oh-my-pi](https://gith
 
 ## Unreleased
 
+- Fix patch 0013 anchor drift against oh-my-pi 19.8.14: upstream added
+  `LiveSocketAudio` (host-socket Opus audio, `SocketAudioCore` /
+  `SocketAudioCallbacks` / `SocketAudioOptions` in `omp-voice`), so the
+  Android live stub now mirrors that surface too and `open` fails
+  honestly. Only `live.rs` drifted; the other eight 0013 files apply
+  unchanged. Re-verified locally against the 19.8.14 file texts
+  (applies clean + reverse-check, stub signatures matched to upstream
+  `crates/voice/src/live/socket.rs`); full `cargo check` and device
+  verification still pending CI/device.
+
+## 19.8.8-termux.1 — 2026-12-22
+
 - Fix patch 0013 anchor drift against oh-my-pi 19.8.8: upstream moved
   the microphone opener into `omp-voice` (`open_capture` /
   `CaptureOpened`), so the Android audio stub now mirrors that surface

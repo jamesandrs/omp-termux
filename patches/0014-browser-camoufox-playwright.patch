@@ -4102,7 +4102,7 @@
 --- a/packages/coding-agent/src/tools/read-pdf.ts
 +++ b/packages/coding-agent/src/tools/read-pdf.ts
 @@ -6,7 +6,9 @@
- import { $which, Snowflake, untilAborted, WhichCachePolicy } from "@oh-my-pi/pi-utils";
+ import { $which, Serial, Snowflake, untilAborted, WhichCachePolicy } from "@oh-my-pi/pi-utils";
  import type { ToolSession } from "../sdk";
  import { readImageHeaderDimensions } from "../utils/image-resize";
 +import { isAndroidPlatform } from "./browser/camoufox/kind";
@@ -4123,7 +4123,7 @@
  	if ((await chromiumAvailability()) === "unavailable") {
  		throw new ToolError(
  			`The built-in renderer could not render PDF page ${page} (${builtinFailure}), and no fallback is available: pdftoppm (poppler-utils), mutool (mupdf-tools) and Chromium are not installed, and ${NO_CHROME_FOR_TESTING_BUILD}. ` +
-@@ -226,6 +233,83 @@
+@@ -226,8 +233,85 @@
  	};
  }
  
@@ -4204,9 +4204,11 @@
 +	}
 +}
 +
- /** Render one PDF page through the browser capability's shared headless Chromium. */
- export async function renderPdfPageInChromium(
- 	session: ToolSession,
+ /**
+  * Chromium's PDF viewer can stall for good when two tabs start it at once: its frame, or the plugin frame inside
+  * it, stays blank, and no wait outlasts that. Renders take turns.
+  */
+ const chromiumRenders = new Serial();
 --- a/packages/coding-agent/src/prompts/tools/browser.md
 +++ b/packages/coding-agent/src/prompts/tools/browser.md
 @@ -76,7 +76,7 @@

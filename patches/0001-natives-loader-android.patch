@@ -2,8 +2,9 @@ diff --git a/packages/natives/native/loader-state.js b/packages/natives/native/l
 index 31f7eae..bac9b6d 100644
 --- a/packages/natives/native/loader-state.js
 +++ b/packages/natives/native/loader-state.js
-@@ -253,7 +253,7 @@ export function nativeCacheHolders(dir) {
- 			result.stderr.length === 0 && (result.exitCode === 0 || (result.exitCode === 1 && holders.length === 0));
+@@ -253,8 +253,8 @@ export function nativeCacheHolders(dir) {
+ 			(result.stderr?.length ?? 0) === 0 &&
+ 			(result.status === 0 || (result.status === 1 && holders.length === 0));
  		return { holders, complete };
  	}
 -	if (process.platform === "linux") {

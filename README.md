@@ -41,6 +41,11 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   `.pkg.tar.xz` 112,048,944 bytes (~112 MB each, vs ~123 MB / ~116 MB
   on termux.2 — about 11 MB smaller deb). Patch 0013 stubs are not
   device-verified yet.
+- Android startup caps (patch 0015, not device-verified yet):
+  model-discovery budgets capped at 4s, loopback discovery probes
+  500ms, session-lease wait 500ms, natives cleanup/mesh bind deferred
+  off first paint, Camoufox memory caps, puppeteer-core stubbed out
+  of the bundle. Bytecode stays on.
 - Native clipboard is gated off; clipboard works via Termux:API
   (`termux-clipboard-get/set`, needs the Termux:API app + `apt install termux-api`).
 - Browser tool: [Camoufox](https://bd-loser.github.io/opencode-bionic)

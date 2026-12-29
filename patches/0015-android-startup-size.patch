@@ -1,0 +1,127 @@
+diff --git a/packages/coding-agent/src/config/model-provider-discovery.ts b/packages/coding-agent/src/config/model-provider-discovery.ts
+--- a/packages/coding-agent/src/config/model-provider-discovery.ts
++++ b/packages/coding-agent/src/config/model-provider-discovery.ts
+@@ -35,7 +35,9 @@
+  * during runtime provider discovery. Uses a cancellable manual timer (not AbortSignal.timeout)
+  * so a successful fast path does not leave an armed timeout signal for concurrent GC.
+  */
+-export const RUNTIME_DYNAMIC_MODEL_FETCH_TIMEOUT_MS = 15_000;
++// omp-termux (patch 0015): cap the awaited discovery budget on Android;
++// a slow/blackholed network must not stall startup for 15s per pass.
++export const RUNTIME_DYNAMIC_MODEL_FETCH_TIMEOUT_MS = process.platform === "android" ? 4_000 : 15_000;
+ export const kNoAuth = "N/A";
+ 
+ export function isAuthenticated(apiKey: string | undefined | null): apiKey is string {
+diff --git a/packages/coding-agent/src/config/model-discovery.ts b/packages/coding-agent/src/config/model-discovery.ts
+--- a/packages/coding-agent/src/config/model-discovery.ts
++++ b/packages/coding-agent/src/config/model-discovery.ts
+@@ -122,7 +122,8 @@
+ }
+ 
+ /** Generous discovery budget for a non-loopback (remote / LAN) inference host. */
+-const REMOTE_DISCOVERY_TIMEOUT_MS = 10_000;
++// omp-termux (patch 0015): 4s on Android (see model-provider-discovery).
++const REMOTE_DISCOVERY_TIMEOUT_MS = process.platform === "android" ? 4_000 : 10_000;
+ 
+ /**
+  * Pick a discovery-probe timeout for a local-engine base URL.
+@@ -1251,9 +1252,11 @@
+ 	// (issue #12945). Non-loopback hosts and an explicit `timeoutMs` keep the
+ 	// generous budget via {@link discoveryProbeTimeoutMs}.
+ 	const lmStudio = providerConfig.discovery.type === "lm-studio";
+-	const timeoutMs = lmStudio
+-		? discoveryProbeTimeoutMs(baseUrl, 250, providerConfig.discovery.timeoutMs)
+-		: (providerConfig.discovery.timeoutMs ?? REMOTE_DISCOVERY_TIMEOUT_MS);
++	// omp-termux (patch 0015): loopback openai-models-list (e.g. a local
++	// router daemon) gets the same tight probe cap as LM Studio instead of
++	// the remote budget; non-loopback keeps REMOTE_DISCOVERY_TIMEOUT_MS and
++	// an explicit timeoutMs always wins (discoveryProbeTimeoutMs).
++	const timeoutMs = discoveryProbeTimeoutMs(baseUrl, lmStudio ? 250 : 500, providerConfig.discovery.timeoutMs);
+ 	const attempt = async (h: Record<string, string>) => {
+ 		const nativeMetadataPromise = lmStudio
+ 			? withTimeoutSignal(timeoutMs, signal =>
+diff --git a/packages/coding-agent/src/session/lease-client.ts b/packages/coding-agent/src/session/lease-client.ts
+--- a/packages/coding-agent/src/session/lease-client.ts
++++ b/packages/coding-agent/src/session/lease-client.ts
+@@ -30,7 +30,10 @@
+ 	| { type: "closed" };
+ 
+ /** How long the daemon may take to answer before its endpoint counts as {@link stalled}. */
+-const REPLY_TIMEOUT_MS = 10_000;
++// omp-termux (patch 0015): this wait is a synchronous Atomics.wait on the
++// main thread; 10s froze the TUI when Android had killed the daemon and
++// left a stale socket. 500ms on Android, then the offline path takes over.
++const REPLY_TIMEOUT_MS = process.platform === "android" ? 500 : 10_000;
+ 
+ // Storage is synchronous. Only this worker runs the asynchronous daemon client; its
+ // dedicated reply port and futex do not pump user code inside a storage mutation.
+diff --git a/packages/natives/native/loader-state.js b/packages/natives/native/loader-state.js
+--- a/packages/natives/native/loader-state.js
++++ b/packages/natives/native/loader-state.js
+@@ -999,8 +999,14 @@
+ 			// "other builds" include the binary now on disk. Workers would also
+ 			// repeat the in-use probes (an `lsof` spawn per stale version on macOS).
+ 			if (workerThreads.isMainThread) {
+-				cleanupStaleNativeVersions({ nativesDir: ctx.nativesDir, currentVersion: ctx.packageVersion });
+-				if (embeddedFile) pruneStaleEmbeddedAddons({ targetDir: ctx.versionedDir, keepHash: embeddedFile.hash });
++				const pruneStale = () => {
++					cleanupStaleNativeVersions({ nativesDir: ctx.nativesDir, currentVersion: ctx.packageVersion });
++					if (embeddedFile) pruneStaleEmbeddedAddons({ targetDir: ctx.versionedDir, keepHash: embeddedFile.hash });
++				};
++				// omp-termux (patch 0015): the /proc scan + recursive rm is
++				// seconds on entry eMMC; defer it off the startup path.
++				if (process.platform === "android") setTimeout(pruneStale, 1_000).unref?.();
++				else pruneStale();
+ 			}
+ 			startupMarker("native:loadNative:done");
+ 			return bindings;
+diff --git a/packages/coding-agent/src/irc/mesh.ts b/packages/coding-agent/src/irc/mesh.ts
+--- a/packages/coding-agent/src/irc/mesh.ts
++++ b/packages/coding-agent/src/irc/mesh.ts
+@@ -26,8 +26,23 @@
+ 		}
+ 	};
+ 	const unlisten = cfgTaskCrossInstance.listen(settings, apply);
+-	apply(cfgTaskCrossInstance.get(settings));
++	// omp-termux (patch 0015): defer the initial mesh bind on Android so
++	// daemon spawn does not contend with first paint on a 2-big-core phone.
++	// Setting changes still apply immediately via the listener; the timer
++	// re-checks the setting so a disable during the window wins.
++	let disposed = false;
++	let timer: Timer | undefined;
++	if (process.platform === "android" && cfgTaskCrossInstance.get(settings)) {
++		timer = setTimeout(() => {
++			if (!disposed && cfgTaskCrossInstance.get(settings)) apply(true);
++		}, 150);
++		timer.unref?.();
++	} else {
++		apply(cfgTaskCrossInstance.get(settings));
++	}
+ 	return () => {
++		disposed = true;
++		clearTimeout(timer);
+ 		unlisten();
+ 		apply(false);
+ 	};
+diff --git a/packages/coding-agent/src/tools/browser/camoufox/host.ts b/packages/coding-agent/src/tools/browser/camoufox/host.ts
+--- a/packages/coding-agent/src/tools/browser/camoufox/host.ts
++++ b/packages/coding-agent/src/tools/browser/camoufox/host.ts
+@@ -28,10 +28,17 @@
+ } from "./kind";
+ 
+ /** Firefox preferences every Camoufox launch sets (device-verified: single-process networking/RDD, software WebRender). */
+-export const CAMOUFOX_FIREFOX_PREFS: Record<string, boolean> = {
++export const CAMOUFOX_FIREFOX_PREFS: Record<string, boolean | number> = {
+ 	"network.process.enabled": false,
+ 	"media.rdd-process.enabled": false,
+ 	"gfx.webrender.software": true,
++	// omp-termux (patch 0015): memory/disk caps for entry phones. Cache and
++	// session-history sizes are not fingerprint surface; identity prefs are
++	// deliberately untouched.
++	"browser.cache.disk.capacity": 32768,
++	"browser.cache.memory.capacity": 32768,
++	"browser.sessionhistory.max_entries": 10,
++	"dom.ipc.processCount": 1,
+ };
+ 
+ /** How long a Camoufox launch may take before it is reported unavailable. */

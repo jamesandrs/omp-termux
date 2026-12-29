@@ -76,19 +76,47 @@ const inlineJson: Record<string, string> = {
 	"package.json": fs.readFileSync(pwPackageJson, "utf8"),
 	"browsers.json": fs.readFileSync(path.join(pwRoot, "browsers.json"), "utf8"),
 };
-const counts = { transformed: 0, platform: 0, inlined: 0, dirname: 0, scriptDirectory: 0, scriptName: 0, bidiStubbed: 0 };
+const counts = { transformed: 0, platform: 0, inlined: 0, dirname: 0, scriptDirectory: 0, scriptName: 0, bidiStubbed: 0, puppeteerStubbed: 0 };
 
 const playwrightTransform: Bun.BunPlugin = {
 	name: "playwright-core-android",
 	setup(build) {
-		// playwright-core statically requires chromium-bidi subpaths for its
-		// BiDi-over-CDP Chromium path, which the Firefox/Camoufox launch
-		// never executes. Stub those requires ONLY when the importer is
-		// inside playwright-core: puppeteer-core depends on the real
-		// chromium-bidi and must keep it (a global external would break it
-		// on every platform). The stub throws legibly if ever reached.
+		// Patch 0015: puppeteer-core is dead weight on Android — Camoufox is
+		// the only browser (patch 0014 gates every CDP kind unreachable) and
+		// the only runtime imports left are tab-worker's helpers plus the
+		// dynamic launch import. Stub the whole package (and chromium-bidi,
+		// which only puppeteer/playwright BiDi paths used) out of the
+		// Termux bundle; stubs throw legibly if ever reached. Type-only
+		// imports are erased before resolution and never hit this.
+		build.onResolve({ filter: /^puppeteer-core(\/.*)?$/ }, args => {
+			counts.puppeteerStubbed++;
+			return { path: args.path, namespace: "puppeteer-core-stub" };
+		});
+		build.onLoad({ filter: /.*/, namespace: "puppeteer-core-stub" }, () => ({
+			contents: `
+				const unavailable = () => {
+					throw new Error(
+						"puppeteer-core is stubbed out of the Termux build: Camoufox " +
+							"(playwright-core/Juggler) is Android's only browser",
+					);
+				};
+				class JSHandle {}
+				class TimeoutError extends Error {}
+				class CSSQueryHandler {}
+				const puppeteer = { launch: unavailable, connect: unavailable };
+				module.exports = {
+					default: puppeteer,
+					JSHandle,
+					TimeoutError,
+					CSSQueryHandler,
+					PUPPETEER_REVISIONS: {},
+					stringifyFunction: fn => (typeof fn === "string" ? fn : fn.toString()),
+					getQueryHandlerAndSelector: selector => ({ QueryHandler: CSSQueryHandler, updatedSelector: selector }),
+				};
+			`,
+			loader: "js",
+		}));
 		build.onResolve({ filter: /^chromium-bidi(\/.*)?$/ }, args => {
-			if (!args.importer.startsWith(pwRoot + path.sep)) return undefined;
 			counts.bidiStubbed++;
 			return { path: args.path, namespace: "chromium-bidi-stub" };
 		});
@@ -153,7 +181,7 @@ await compileCodingAgent({
 	target: "bun-linux-arm64-android" as never,
 	minifyIdentifiers: true,
 	// Whitespace only (patch 0013): syntax minify stays off —
-	// Function.toString semantics (puppeteer evaluate) must survive.
+	// Function.toString semantics (evaluate serialization) must survive.
 	minifyWhitespace: true,
 	plugins: [playwrightTransform],
 });
@@ -163,7 +191,7 @@ await compileCodingAgent({
 // floors, not exact (splitting may load a file once per chunk graph);
 // 1.62.1 has 6 transformed files, 4 JSON requires, 6 __dirname joins and
 // one scriptDirectory/_scriptName anchor each.
-const floors = { transformed: 1, platform: 1, inlined: 1, dirname: 1, scriptDirectory: 1, scriptName: 1, bidiStubbed: 1 };
+const floors = { transformed: 1, platform: 1, inlined: 1, dirname: 1, scriptDirectory: 1, scriptName: 1, bidiStubbed: 1, puppeteerStubbed: 1 };
 for (const [name, floor] of Object.entries(floors)) {
 	const count = counts[name as keyof typeof counts];
 	if (count < floor) {

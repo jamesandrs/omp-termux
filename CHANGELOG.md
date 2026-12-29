@@ -5,6 +5,16 @@ All notable omp-termux releases. Versions track upstream [oh-my-pi](https://gith
 
 ## Unreleased
 
+- Patch 0015 Android startup caps + size: model-discovery budgets
+  capped at 4s on Android (was 15s/10s awaited), loopback
+  `openai-models-list` probes capped at 500ms, session-lease
+  synchronous wait capped at 500ms (was 10s frozen TUI on a stale
+  daemon socket), natives stale-cleanup and initial mesh bind
+  deferred off first paint, Camoufox cache/session-history/process
+  caps, and puppeteer-core + chromium-bidi stubbed out of the
+  Termux bundle (unreachable since Camoufox-only 0014; est. 3–6 MB,
+  unmeasured until CI). Bytecode kept — no startup tradeoff.
+  Not device-verified yet.
 - Fix patch 0013 anchor drift against oh-my-pi 19.8.14: upstream added
   `LiveSocketAudio` (host-socket Opus audio, `SocketAudioCore` /
   `SocketAudioCallbacks` / `SocketAudioOptions` in `omp-voice`), so the

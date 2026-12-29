@@ -1,3 +1,5 @@
+diff --git a/packages/coding-agent/src/tools/browser/camoufox/kind.ts b/packages/coding-agent/src/tools/browser/camoufox/kind.ts
+new file mode 100644
 --- /dev/null
 +++ b/packages/coding-agent/src/tools/browser/camoufox/kind.ts
 @@ -0,0 +1,144 @@
@@ -145,6 +147,8 @@
 +		`Camoufox is not installed: no executable at ${camoufoxAttemptedPath(options, env, platform)}. ${CAMOUFOX_INSTALL_HINT}`,
 +	);
 +}
+diff --git a/packages/coding-agent/src/tools/browser/camoufox/host.ts b/packages/coding-agent/src/tools/browser/camoufox/host.ts
+new file mode 100644
 --- /dev/null
 +++ b/packages/coding-agent/src/tools/browser/camoufox/host.ts
 @@ -0,0 +1,204 @@
@@ -352,6 +356,8 @@
 +		await ownHost?.close();
 +	}
 +}
+diff --git a/packages/coding-agent/src/tools/browser/camoufox/tab.ts b/packages/coding-agent/src/tools/browser/camoufox/tab.ts
+new file mode 100644
 --- /dev/null
 +++ b/packages/coding-agent/src/tools/browser/camoufox/tab.ts
 @@ -0,0 +1,3041 @@
@@ -3396,6 +3402,7 @@
 +		return await this.#tab.screenshotIn(selector === undefined ? {} : { selector }, this.#framePath);
 +	}
 +}
+diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/coding-agent/src/tools/browser/registry.ts
 --- a/packages/coding-agent/src/tools/browser/registry.ts
 +++ b/packages/coding-agent/src/tools/browser/registry.ts
 @@ -39,6 +39,8 @@
@@ -3471,6 +3478,7 @@
  	const kind = handle.kind.kind;
  	if (kind === "headless" && handle.sharedDaemon) {
  		// The daemon owns the Chromium; drop only our CDP connection and lease (stopping the unit would tear down every
+diff --git a/packages/coding-agent/src/tools/browser/settings.ts b/packages/coding-agent/src/tools/browser/settings.ts
 --- a/packages/coding-agent/src/tools/browser/settings.ts
 +++ b/packages/coding-agent/src/tools/browser/settings.ts
 @@ -161,6 +161,32 @@
@@ -3506,6 +3514,7 @@
  export const cfgBrowserFreezeOnTurnEnd = register({
  	id: "browser.freezeOnTurnEnd",
  	type: "boolean",
+diff --git a/packages/coding-agent/src/tools/browser/select-kind.ts b/packages/coding-agent/src/tools/browser/select-kind.ts
 --- a/packages/coding-agent/src/tools/browser/select-kind.ts
 +++ b/packages/coding-agent/src/tools/browser/select-kind.ts
 @@ -4,6 +4,7 @@
@@ -3601,6 +3610,7 @@
  		case "chromium":
  			return chromiumKind(params, session);
  		case "own":
+diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/packages/coding-agent/src/tools/browser/tab-supervisor.ts
 --- a/packages/coding-agent/src/tools/browser/tab-supervisor.ts
 +++ b/packages/coding-agent/src/tools/browser/tab-supervisor.ts
 @@ -26,6 +26,7 @@
@@ -3855,6 +3865,7 @@
  	await releaseBrowser(tab.browser, { kill: false });
  	tabs.delete(name);
  }
+diff --git a/packages/coding-agent/src/tools/browser/actions.ts b/packages/coding-agent/src/tools/browser/actions.ts
 --- a/packages/coding-agent/src/tools/browser/actions.ts
 +++ b/packages/coding-agent/src/tools/browser/actions.ts
 @@ -97,7 +97,7 @@
@@ -3928,6 +3939,7 @@
 +			return `Camoufox (${kind.headless ? "headless" : "in a window"}, ${kind.path})`;
 +	}
 +}
+diff --git a/packages/coding-agent/src/tools/browser.ts b/packages/coding-agent/src/tools/browser.ts
 --- a/packages/coding-agent/src/tools/browser.ts
 +++ b/packages/coding-agent/src/tools/browser.ts
 @@ -22,6 +22,7 @@
@@ -3938,6 +3950,7 @@
  export type { Observation, ObservationEntry } from "./browser/tab-protocol";
  
  /**
+diff --git a/packages/coding-agent/src/tools/browser/scratch-page.ts b/packages/coding-agent/src/tools/browser/scratch-page.ts
 --- a/packages/coding-agent/src/tools/browser/scratch-page.ts
 +++ b/packages/coding-agent/src/tools/browser/scratch-page.ts
 @@ -7,7 +7,9 @@
@@ -3974,6 +3987,7 @@
  }
  
  /** Claim a scratch page so the orphan reaper closes it if this process dies first (issue #10022). */
+diff --git a/packages/coding-agent/src/tools/browser/page-shot.ts b/packages/coding-agent/src/tools/browser/page-shot.ts
 --- a/packages/coding-agent/src/tools/browser/page-shot.ts
 +++ b/packages/coding-agent/src/tools/browser/page-shot.ts
 @@ -4,8 +4,9 @@
@@ -4009,6 +4023,7 @@
  	if ((await chromiumAvailability()) !== "installed") throw new Error("no Chromium installed");
  	return withScratchPage(signal, async (page, handle) => {
  		await untilAborted(signal, () => applyViewport(page));
+diff --git a/packages/coding-agent/src/web/browse.ts b/packages/coding-agent/src/web/browse.ts
 --- a/packages/coding-agent/src/web/browse.ts
 +++ b/packages/coding-agent/src/web/browse.ts
 @@ -1,9 +1,10 @@
@@ -4099,6 +4114,7 @@
  			// Setup calls use the same CDP session as navigation and can also stall (#8865).
  			await untilAborted(deadline, () => applyViewport(activePage));
  			await untilAborted(deadline, () => applyStealthPatches(handle.browser, activePage, handle.stealth));
+diff --git a/packages/coding-agent/src/tools/read-pdf.ts b/packages/coding-agent/src/tools/read-pdf.ts
 --- a/packages/coding-agent/src/tools/read-pdf.ts
 +++ b/packages/coding-agent/src/tools/read-pdf.ts
 @@ -6,7 +6,9 @@
@@ -4209,6 +4225,7 @@
   * it, stays blank, and no wait outlasts that. Renders take turns.
   */
  const chromiumRenders = new Serial();
+diff --git a/packages/coding-agent/src/prompts/tools/browser.md b/packages/coding-agent/src/prompts/tools/browser.md
 --- a/packages/coding-agent/src/prompts/tools/browser.md
 +++ b/packages/coding-agent/src/prompts/tools/browser.md
 @@ -76,7 +76,7 @@
@@ -4240,6 +4257,7 @@
  
  ## Lifetime
  - `close()` closes omp-opened pages and releases borrowed/adopted tabs without closing them; `close({all: true})` releases only your tabs.
+diff --git a/packages/coding-agent/scripts/compile-binary.ts b/packages/coding-agent/scripts/compile-binary.ts
 --- a/packages/coding-agent/scripts/compile-binary.ts
 +++ b/packages/coding-agent/scripts/compile-binary.ts
 @@ -40,6 +40,18 @@
@@ -4283,6 +4301,7 @@
  			compile: {
  				// Bun's process-wide fetch User-Agent default. Any explicit
  				// provider fingerprint (Anthropic/Codex OAuth) still wins.
+diff --git a/package.json b/package.json
 --- a/package.json
 +++ b/package.json
 @@ -47,6 +47,7 @@
@@ -4293,6 +4312,7 @@
  			"prettier": "^3.10.1",
  			"puppeteer-core": "25.18.1",
  			"react": "19.3.1",
+diff --git a/packages/coding-agent/package.json b/packages/coding-agent/package.json
 --- a/packages/coding-agent/package.json
 +++ b/packages/coding-agent/package.json
 @@ -607,6 +607,7 @@
@@ -4303,6 +4323,7 @@
  		"puppeteer-core": "catalog:",
  		"yaml": "catalog:"
  	},
+diff --git a/bun.lock b/bun.lock
 --- a/bun.lock
 +++ b/bun.lock
 @@ -108,6 +108,7 @@

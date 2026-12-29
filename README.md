@@ -34,7 +34,7 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   sherpa-onnx) fetch glibc bindings upstream — **not supported** on Termux.
 - Desktop automation (X11/Wayland/AT-SPI) is unavailable on Android.
 - Voice/WebRTC audio, native PDF page rasterization (falls back to
-  pdftoppm/mutool/headless Chromium), and ~39 minor on-demand AST
+  pdftoppm → mutool → Camoufox render), and ~39 minor on-demand AST
   grammars are gated off on Android to keep the binary smaller
   (patch 0013); the 17 linked grammars and PDF-to-Markdown work.
   Measured v19.8.6-termux.3 packages: `.deb` 112,073,460 bytes and
@@ -43,17 +43,18 @@ Known limitations (honest list, see `docs/porting-notes.md`):
   device-verified yet.
 - Native clipboard is gated off; clipboard works via Termux:API
   (`termux-clipboard-get/set`, needs the Termux:API app + `apt install termux-api`).
-- Browser tool: install Chromium from the Termux x11 repo
-  (`apt install x11-repo && apt update && apt install chromium`, ~670 MB)
-  and omp auto-detects `$PREFIX/bin/chromium-browser` (patch 0011;
-  the x11 package ships no `$PREFIX/bin/chromium`). Headless launch
-  device-verified end-to-end 2026-12-20 on v19.8.6-termux.2: omp's
-  browser tool opened https://example.com headless (daemon attach via
-  patch 0012's hard-link fallback; dbus/inotify ERROR lines are noise).
-  Headed mode needs Termux:X11 / `$DISPLAY`; relay path untested.
-  `PUPPETEER_EXECUTABLE_PATH` overrides detection. The installer can
-  set this up for you — see
+- Browser tool: [Camoufox](https://bd-loser.github.io/opencode-bionic)
+  is the only supported browser (no fallback browser). The installer
+  `--browser` flag installs it from the bd-loser opencode-bionic apt
+  repository (package `camoufox`, ~72 MiB download, ~294 MiB
+  installed; binary `$PREFIX/opt/camoufox/camoufox-bin`, wrapper
+  `$PREFIX/bin/camoufox`) — see
   [Installation script with browser tool](#installation-script-with-browser-tool).
+  Apt modes only: `--pacman --browser` fails before installing
+  anything. A Camoufox device spike passed 2026-12-29, but the full
+  omp browser backend on Camoufox is not device-verified yet.
+  Known losses vs a desktop browser backend: PDF print, recording,
+  WebMCP, metrics, and relay are unavailable.
 - Self-update is intentionally unsupported — update via apt/pacman (below),
   never via a glibc binary swap.
 
@@ -82,8 +83,13 @@ apt install git ripgrep fd termux-api
 
 ### Installation script with browser tool
 
-Same installer, plus Chromium from the Termux x11 repo (~670 MB) so
-omp's browser tool works out of the box (apt mode only):
+Same installer, plus Camoufox from the bd-loser opencode-bionic apt
+repository (~72 MiB download, ~294 MiB installed) for omp's browser
+tool. Apt modes only (`--apt`, auto resolving to apt, or `--direct`
+on an apt device); with termux-pacman the installer fails before
+installing anything. The repository key is downloaded directly,
+verified against its pinned fingerprint, and registered with
+`signed-by` — no repo-setup script is piped to a shell:
 
 ```bash
 curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --browser
@@ -155,6 +161,17 @@ Server = https://github.com/jamesandrs/omp-termux/releases/latest/download
 (Both repos are unsigned — `trusted=yes` / `TrustAll`; integrity comes
 from HTTPS plus the per-package hashes in the repo indices, which the
 package manager verifies. Force a mode with `--apt` / `--pacman`.)
+
+With `--browser` it additionally registers the Camoufox apt
+repository: the signing key at
+`$PREFIX/etc/apt/keyrings/opencode-bionic.gpg` (fingerprint
+`668F96651895B29277ADB5FC9439E5CB6EDA8600`, verified before anything
+is registered) and one source file,
+`$PREFIX/etc/apt/sources.list.d/opencode-bionic.list`:
+
+```text
+deb [arch=aarch64 signed-by=/data/data/com.termux/files/usr/etc/apt/keyrings/opencode-bionic.gpg] https://bd-loser.github.io/opencode-bionic stable main
+```
 
 ## How it works
 

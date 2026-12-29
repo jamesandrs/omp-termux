@@ -14,6 +14,21 @@ All notable omp-termux releases. Versions track upstream [oh-my-pi](https://gith
   (applies clean + reverse-check, stub signatures matched to upstream
   `crates/voice/src/live/socket.rs`); full `cargo check` and device
   verification still pending CI/device.
+- Browser tool is Camoufox-only: installer `--browser` now installs
+  Camoufox (package `camoufox` 159.0b35, ~72 MiB download, ~294 MiB
+  installed vs ~670 MB) from the bd-loser opencode-bionic apt
+  repository instead of x11 Chromium — there is no Chromium fallback
+  and no `--browser=chromium`. The installer writes the apt source
+  and key directly (no curl|bash repo-setup), pins the key via
+  `signed-by=$PREFIX/etc/apt/keyrings/opencode-bionic.gpg`, and
+  verifies the exact key fingerprint
+  `668F96651895B29277ADB5FC9439E5CB6EDA8600` before registering
+  anything. Apt modes only (`--apt`, auto resolving to apt,
+  `--direct` on an apt device); pacman modes and invalid
+  `OMP_TERMUX_BROWSER` values now fail before dispatch, before
+  anything is installed. Camoufox device spike PASS 2026-12-29;
+  full omp browser backend not device-verified yet (PDF print,
+  recording, WebMCP, metrics, and relay unavailable).
 
 ## 19.8.8-termux.1 — 2026-12-22
 

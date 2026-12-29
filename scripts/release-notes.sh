@@ -156,6 +156,7 @@ section() { # section <title> <entries...>
   printf '```sh\n'
   printf 'curl -fsSL https://%s.github.io/%s/install.sh | sh -s -- --browser\n' "$repo_owner" "$repo_name"
   printf '```\n\n'
+  printf 'Also installs Camoufox from the bd-loser opencode-bionic apt repository (~72 MiB download, ~294 MiB installed; apt modes only) for the browser tool.\n\n'
   printf '### Upgrade — apt\n\n'
   printf '```sh\n'
   printf 'apt upgrade %s\n' "$PKG_NAME"

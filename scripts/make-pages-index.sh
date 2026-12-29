@@ -43,8 +43,9 @@ upstream. Current release: <strong>${version}-termux.${pkgrel}</strong>.</p>
 repository (flat repo served from GitHub Releases).</p>
 <h3>Installation script with browser tool</h3>
 <pre>curl -fsSL https://jamesandrs.github.io/omp-termux/install.sh | sh -s -- --browser</pre>
-<p>Also installs Chromium from the Termux x11 repo (~670 MB, apt mode
-only) so omp's browser tool works out of the box.</p>
+<p>Also installs Camoufox from the bd-loser opencode-bionic apt
+repository (~72 MiB download, ~294 MiB installed, apt modes only)
+for omp's browser tool.</p>
 <h3>Manual repository registration — apt</h3>
 <p><code>\$PREFIX/etc/apt/sources.list.d/omp-termux.list</code>:</p>
 <pre>deb [trusted=yes arch=aarch64] https://github.com/jamesandrs/omp-termux/releases/latest/download/ ./</pre>

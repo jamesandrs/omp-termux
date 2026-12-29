@@ -1,0 +1,4330 @@
+--- /dev/null
++++ b/packages/coding-agent/src/tools/browser/camoufox/kind.ts
+@@ -0,0 +1,144 @@
++/**
++ * Camoufox mode: omp's browser on Android/Termux, where no Chromium build
++ * exists. Camoufox (a stealth Firefox fork, bd-loser/camoufox-termux on
++ * Termux) is driven through Playwright-core's Firefox/Juggler protocol
++ * (`host.ts`, `tab.ts`); playwright-core is pinned exactly (1.62.1) because
++ * Camoufox's Juggler peer range is `<1.63`.
++ *
++ * On Android this is the only browser: selection never falls back to
++ * Chromium, the relay, Tern, cmux or WebKit (see `../select-kind.ts`), and a
++ * missing Camoufox is an install error, not a silent substitute. Off
++ * Android the backend is available only when explicitly selected
++ * (`app: "camoufox"`) and a Camoufox executable is installed.
++ */
++import * as fs from "node:fs";
++import * as path from "node:path";
++import { expandTilde, parseFlag } from "@oh-my-pi/pi-utils";
++import { ToolError } from "../../tool-errors";
++
++/** Browser kind selecting the Camoufox (Firefox/Juggler) backend. */
++export interface CamoufoxKind {
++	kind: "camoufox";
++	/** Absolute path of the Camoufox executable (`camoufox-bin`). */
++	path: string;
++	/** Launch without a window. Headed needs a display (`DISPLAY`/`WAYLAND_DISPLAY`); selection refuses it without one on Android. */
++	headless: boolean;
++	/** Ignore invalid HTTPS certificates for tabs of this browser (per-context in Playwright). */
++	insecure?: boolean;
++}
++
++/** Inputs of {@link resolveCamoufoxKind}. */
++export interface ResolveCamoufoxKindOptions {
++	/** `browser.camoufox` setting (default true); `PI_BROWSER_CAMOUFOX=0|1` overrides it. */
++	settingEnabled?: boolean;
++	/** `browser.camoufoxPath` setting: the Camoufox executable, or a directory holding `camoufox-bin`. */
++	settingPath?: string;
++	/** Window mode for the kind; default headless. */
++	headless?: boolean;
++	/** Per-open TLS bypass (`insecure` on the tool call). */
++	insecure?: boolean;
++}
++
++/** How to get a Camoufox omp can drive, named in every missing-browser error on Android. */
++export const CAMOUFOX_INSTALL_HINT =
++	"Install Camoufox for Termux (bd-loser/camoufox-termux) so its executable is at " +
++	"$PREFIX/opt/camoufox/camoufox-bin, or point PI_BROWSER_CAMOUFOX_PATH / the browser.camoufoxPath " +
++	"setting at an installed camoufox-bin. There is no Chromium fallback on Android.";
++
++/** Camoufox cannot run here (not installed, disabled, or failed to launch). Never a fallback signal on Android. */
++export class CamoufoxUnavailableError extends ToolError {}
++
++/** Whether this process runs on Android (Termux): the platform whose only browser is Camoufox. */
++export function isAndroidPlatform(platform: NodeJS.Platform = process.platform): boolean {
++	return platform === "android";
++}
++
++/**
++ * Where Camoufox lives when nothing names it: `$PREFIX/opt/camoufox/camoufox-bin`
++ * under Termux (`PREFIX` from the environment, else the stock Termux prefix on
++ * Android); off Android there is no default location, so an explicit path is
++ * required and this returns the Termux-shaped path only as a label for errors
++ * when `PREFIX` is set.
++ */
++export function defaultCamoufoxPath(
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): string {
++	const prefix = env.PREFIX?.trim() || (platform === "android" ? "/data/data/com.termux/files/usr" : "");
++	return prefix ? path.join(prefix, "opt", "camoufox", "camoufox-bin") : "camoufox-bin";
++}
++
++/**
++ * The executable `location` names, or null when there is none to run: a
++ * directory holds it as `camoufox-bin` (or `camoufox`); a file is the
++ * executable itself, whatever it is called.
++ */
++export function camoufoxExecutableAt(location: string): string | null {
++	const resolved = path.resolve(expandTilde(location));
++	try {
++		let candidate = resolved;
++		if (fs.statSync(resolved).isDirectory()) {
++			candidate = path.join(resolved, "camoufox-bin");
++			if (!fs.existsSync(candidate)) candidate = path.join(resolved, "camoufox");
++		}
++		if (!fs.statSync(candidate).isFile()) return null;
++		fs.accessSync(candidate, fs.constants.X_OK);
++		return candidate;
++	} catch {
++		return null;
++	}
++}
++
++/** The location a resolve would try first, for error messages: env, then setting, then the default. */
++export function camoufoxAttemptedPath(
++	options?: ResolveCamoufoxKindOptions | null,
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): string {
++	return env.PI_BROWSER_CAMOUFOX_PATH?.trim() || options?.settingPath?.trim() || defaultCamoufoxPath(env, platform);
++}
++
++/**
++ * Resolve the Camoufox browser kind, or null when the backend is off
++ * (`PI_BROWSER_CAMOUFOX=0`, or `browser.camoufox` false without the env
++ * override) or its executable is not installed. The executable comes from
++ * the first of `PI_BROWSER_CAMOUFOX_PATH` and the `browser.camoufoxPath`
++ * setting that is set, else {@link defaultCamoufoxPath}: a location that is
++ * set but holds no executable does not fall through to the next, so a typo
++ * is reported instead of silently driving a different build.
++ */
++export function resolveCamoufoxKind(
++	options?: ResolveCamoufoxKindOptions | null,
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): CamoufoxKind | null {
++	if (!parseFlag(env.PI_BROWSER_CAMOUFOX, options?.settingEnabled ?? true)) return null;
++	const found = camoufoxExecutableAt(camoufoxAttemptedPath(options, env, platform));
++	if (found === null) return null;
++	const kind: CamoufoxKind = { kind: "camoufox", path: found, headless: options?.headless ?? true };
++	if (options?.insecure) kind.insecure = true;
++	return kind;
++}
++
++/**
++ * {@link resolveCamoufoxKind}, throwing {@link CamoufoxUnavailableError} with
++ * the install hint instead of returning null: the Android selection path and
++ * an explicit `app: "camoufox"` both require the browser, never a substitute.
++ */
++export function requireCamoufoxKind(
++	options?: ResolveCamoufoxKindOptions | null,
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): CamoufoxKind {
++	if (!parseFlag(env.PI_BROWSER_CAMOUFOX, options?.settingEnabled ?? true)) {
++		throw new CamoufoxUnavailableError(
++			"Camoufox is disabled (PI_BROWSER_CAMOUFOX=0 or browser.camoufox is off), and it is the only browser " +
++				"omp can drive here. Re-enable it (PI_BROWSER_CAMOUFOX=1) to use the browser tool.",
++		);
++	}
++	const kind = resolveCamoufoxKind(options, env, platform);
++	if (kind) return kind;
++	throw new CamoufoxUnavailableError(
++		`Camoufox is not installed: no executable at ${camoufoxAttemptedPath(options, env, platform)}. ${CAMOUFOX_INSTALL_HINT}`,
++	);
++}
+--- /dev/null
++++ b/packages/coding-agent/src/tools/browser/camoufox/host.ts
+@@ -0,0 +1,204 @@
++/**
++ * The Camoufox browser process: one Playwright-core `firefox.launch` of the
++ * Camoufox executable, shared by every tab of its handle (registry.ts), each
++ * tab in its own browser context (`tab.ts`) so cookies, storage and
++ * emulation never leak between tabs.
++ *
++ * Playwright-core is imported lazily, after {@link prepareCamoufoxEnv}: on
++ * Android its platform detection must be told a Linux host triple and a
++ * writable browsers path before the module evaluates (device-verified with
++ * the spike: `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-arm64`,
++ * `PLAYWRIGHT_BROWSERS_PATH` under `$TMPDIR`). The compiled-binary transform
++ * (omp-termux `scripts/compile-binary.ts`) rewrites `process.platform`
++ * inside playwright-core to `"linux"`; the env override is the runtime half
++ * of the same contract and stays correct in an uncompiled run too.
++ */
++import * as fs from "node:fs";
++import * as os from "node:os";
++import * as path from "node:path";
++import { logger, untilAborted } from "@oh-my-pi/pi-utils";
++import type { Browser, BrowserContext, Page } from "playwright-core";
++import { ToolAbortError } from "../../tool-errors";
++import {
++	type CamoufoxKind,
++	CamoufoxUnavailableError,
++	CAMOUFOX_INSTALL_HINT,
++	isAndroidPlatform,
++	requireCamoufoxKind,
++} from "./kind";
++
++/** Firefox preferences every Camoufox launch sets (device-verified: single-process networking/RDD, software WebRender). */
++export const CAMOUFOX_FIREFOX_PREFS: Record<string, boolean> = {
++	"network.process.enabled": false,
++	"media.rdd-process.enabled": false,
++	"gfx.webrender.software": true,
++};
++
++/** How long a Camoufox launch may take before it is reported unavailable. */
++const LAUNCH_TIMEOUT_MS = 60_000;
++
++/**
++ * Prepare the process environment Playwright-core reads at import time.
++ * Idempotent and non-destructive: values the user set always win. Must run
++ * before the first `import("playwright-core")` in this process.
++ */
++export function prepareCamoufoxEnv(env: Record<string, string | undefined> = process.env): void {
++	if (isAndroidPlatform()) {
++		env.PLAYWRIGHT_HOST_PLATFORM_OVERRIDE ??= "ubuntu24.04-arm64";
++	}
++	if (!env.PLAYWRIGHT_BROWSERS_PATH) {
++		const base = env.TMPDIR?.trim() || os.tmpdir();
++		env.PLAYWRIGHT_BROWSERS_PATH = path.join(base, "omp-playwright-browsers");
++	}
++	try {
++		fs.mkdirSync(env.PLAYWRIGHT_BROWSERS_PATH, { recursive: true });
++	} catch (error) {
++		logger.debug("Could not create PLAYWRIGHT_BROWSERS_PATH", {
++			path: env.PLAYWRIGHT_BROWSERS_PATH,
++			error: error instanceof Error ? error.message : String(error),
++		});
++	}
++}
++
++type PlaywrightCore = typeof import("playwright-core");
++let playwrightPromise: Promise<PlaywrightCore> | undefined;
++
++/** Playwright-core, imported once, after {@link prepareCamoufoxEnv}. A failed import is not cached. */
++export function loadPlaywrightCore(): Promise<PlaywrightCore> {
++	playwrightPromise ??= (async () => {
++		prepareCamoufoxEnv();
++		return await import("playwright-core");
++	})().catch(error => {
++		playwrightPromise = undefined;
++		throw error;
++	});
++	return playwrightPromise;
++}
++
++/** Page/context options one Camoufox tab opens with. */
++export interface CamoufoxTabContextOptions {
++	viewport?: { width: number; height: number; deviceScaleFactor?: number; isMobile?: boolean; hasTouch?: boolean };
++	userAgent?: string;
++	/** Ignore invalid HTTPS certificates in this tab's context. */
++	insecure?: boolean;
++}
++
++/** One running Camoufox browser and the contexts its tabs live in. */
++export class CamoufoxHost {
++	readonly kind: CamoufoxKind;
++	readonly #browser: Browser;
++	#closed = false;
++
++	constructor(kind: CamoufoxKind, browser: Browser) {
++		this.kind = kind;
++		this.#browser = browser;
++		browser.on("disconnected", () => {
++			this.#closed = true;
++		});
++	}
++
++	/** Launch Camoufox for `kind`; a launch failure is {@link CamoufoxUnavailableError} with the cause named. */
++	static async launch(kind: CamoufoxKind, signal?: AbortSignal): Promise<CamoufoxHost> {
++		const { firefox } = await loadPlaywrightCore();
++		let browser: Browser;
++		try {
++			browser = await untilAborted(signal, () =>
++				firefox.launch({
++					executablePath: kind.path,
++					headless: kind.headless,
++					timeout: LAUNCH_TIMEOUT_MS,
++					firefoxUserPrefs: { ...CAMOUFOX_FIREFOX_PREFS },
++				}),
++			);
++		} catch (error) {
++			if (signal?.aborted || error instanceof ToolAbortError) throw error;
++			const cause = error instanceof Error ? error.message : String(error);
++			throw new CamoufoxUnavailableError(
++				`Camoufox at ${kind.path} failed to launch: ${cause}. ${CAMOUFOX_INSTALL_HINT}`,
++			);
++		}
++		if (signal?.aborted) {
++			await browser.close().catch(() => undefined);
++			throw new ToolAbortError("Browser open aborted");
++		}
++		return new CamoufoxHost(kind, browser);
++	}
++
++	/** The raw Playwright browser. Exposed for `tab.run` (`browser` global): see tab.ts for the breaking-change note. */
++	get browser(): Browser {
++		return this.#browser;
++	}
++
++	/** Whether the browser process is still connected. */
++	get connected(): boolean {
++		return !this.#closed && this.#browser.isConnected();
++	}
++
++	/** The browser version string Camoufox reports. */
++	version(): string {
++		return this.#browser.version();
++	}
++
++	/** A fresh context + page for one tab: isolated cookies/storage/emulation per tab. */
++	async newTabContext(opts: CamoufoxTabContextOptions = {}): Promise<{ context: BrowserContext; page: Page }> {
++		const viewport = opts.viewport;
++		const context = await this.#browser.newContext({
++			...(viewport ? { viewport: { width: viewport.width, height: viewport.height } } : {}),
++			...(viewport?.deviceScaleFactor !== undefined ? { deviceScaleFactor: viewport.deviceScaleFactor } : {}),
++			...(viewport?.isMobile !== undefined ? { isMobile: viewport.isMobile } : {}),
++			...(viewport?.hasTouch !== undefined ? { hasTouch: viewport.hasTouch } : {}),
++			...(opts.userAgent ? { userAgent: opts.userAgent } : {}),
++			ignoreHTTPSErrors: opts.insecure ?? this.kind.insecure ?? false,
++			acceptDownloads: true,
++		});
++		try {
++			const page = await context.newPage();
++			return { context, page };
++		} catch (error) {
++			await context.close().catch(() => undefined);
++			throw error;
++		}
++	}
++
++	/** Close the browser (every tab context with it). Idempotent. */
++	async close(): Promise<void> {
++		if (this.#closed) return;
++		this.#closed = true;
++		await this.#browser.close().catch(error => {
++			logger.debug("Camoufox browser close failed", {
++				error: error instanceof Error ? error.message : String(error),
++			});
++		});
++	}
++}
++
++/**
++ * Run `use` with a short-lived Camoufox page and close its context whatever
++ * happens: the scratch-page shape (`../scratch-page.ts`) for one-navigation
++ * work (web browse fallback, page screenshot, PDF render). With a shared
++ * `host` the page is a fresh context on it; without one a browser is
++ * launched for the call and closed after, resolving the executable from the
++ * environment/default location (settings are the caller's to pass as `kind`).
++ */
++export async function withScratchCamoufoxPage<T>(
++	signal: AbortSignal,
++	use: (page: Page, context: BrowserContext) => Promise<T>,
++	hostOrKind?: CamoufoxHost | CamoufoxKind,
++	contextOptions: CamoufoxTabContextOptions = {},
++): Promise<T> {
++	const ownHost = hostOrKind instanceof CamoufoxHost ? undefined : await CamoufoxHost.launch(
++		hostOrKind ?? requireCamoufoxKind({ headless: true }),
++		signal,
++	);
++	const host = hostOrKind instanceof CamoufoxHost ? hostOrKind : ownHost!;
++	try {
++		const { context, page } = await untilAborted(signal, () => host.newTabContext(contextOptions));
++		try {
++			return await use(page, context);
++		} finally {
++			await context.close().catch(() => undefined);
++		}
++	} finally {
++		await ownHost?.close();
++	}
++}
+--- /dev/null
++++ b/packages/coding-agent/src/tools/browser/camoufox/tab.ts
+@@ -0,0 +1,3041 @@
++/**
++ * A browser tab in Camoufox: every helper of the tab API drives one
++ * Playwright page in its own browser context (context-per-tab isolation),
++ * in-process like Tern/cmux (`../in-process-run.ts`).
++ *
++ * BREAKING, documented: `tab.run` code sees the raw Playwright `page` and
++ * `browser` objects, not Puppeteer's. Playwright's API differs
++ * (`page.goto`, `page.locator`, `page.evaluate(fn, arg)`, `browser.newContext`,
++ * events via `page.on(...)` with Playwright payloads); Puppeteer-only calls
++ * (`page.setViewport`, `browser.wsEndpoint`, CDP sessions) do not exist here.
++ * The `tab.*` helpers are the portable surface and keep Chromium/Tern
++ * semantics wherever this file implements them.
++ *
++ * Selector semantics: omp selectors are parsed by `parseTernSelector` and
++ * translated to Playwright locators where an equivalent exists (CSS and
++ * `pierce/` — Playwright CSS pierces open shadow roots — `xpath/`, `text/`,
++ * `label/`, `placeholder/`, `testid/`, `alt/`, `title/`, `role/`, `aria/`).
++ * Observation ids (`id(n)`), ARIA refs (`ref("e5")`, `aria-ref=e5`) and the
++ * `observe`/`ariaSnapshot` registries have no locator equivalent, so those
++ * resolve through the Tern page kit (`../tern/page-kit.ts`) evaluated in the
++ * page's main world — Playwright/Firefox has no isolated world here, so the
++ * kit's `globalThis.__ompTernKit` is visible to page script while installed.
++ * It is installed lazily, only when a helper needs it; plain locator work
++ * injects nothing. Reads (`text`/`html`/`value`/`attr`/`count`/`box`/
++ * `styles`/`isVisible`/`isEnabled`/`isChecked`) also go through the kit so
++ * their answers match Tern's exactly.
++ *
++ * Honest errors (never silent no-ops): `pdf`, `webmcp*`, `profile*`,
++ * `onDialog`, CPU/network throttling in `emulate`, timezone/locale/UA/device
++ * changes after context creation in `emulate` (Playwright fixes them per
++ * context; reopen the tab), and `waitUnobscured` beyond Playwright's own
++ * actionability wait. Implemented natively: tracing (Playwright trace zip),
++ * HAR (from the request log), recording (frame-capture controller),
++ * clipboard (permissions + page clipboard, shim fallback), devices
++ * (Playwright device list), save/load state (storage-state mapping),
++ * metrics/vitals/react/a11y/diffScreenshot (shared evaluate helpers).
++ */
++import * as fs from "node:fs";
++import * as os from "node:os";
++import * as path from "node:path";
++import { isRecord, logger, Snowflake, untilAborted } from "@oh-my-pi/pi-utils";
++import type {
++	BrowserContext,
++	Dialog,
++	Download,
++	Frame,
++	Locator,
++	Page,
++	Request as PwRequest,
++	Response as PwResponse,
++	Route as PwRoute,
++} from "playwright-core";
++import { ToolAbortError, ToolError, throwIfAborted } from "../../tool-errors";
++import { JsRuntime } from "../../../eval/js/shared/runtime";
++import { resolveToCwd } from "../../path-utils";
++import { PointerSpace } from "../pointer-space";
++import {
++	type BrowserA11yOptions,
++	type BrowserA11yResult,
++	buildA11yPageScript,
++	formatA11ySummary,
++	normalizeA11yResult,
++} from "../a11y/audit";
++import { type AriaSnapshotOptions, parseAriaRefSelector } from "../aria/aria-snapshot";
++import {
++	type BrowserCaptureResult,
++	type BrowserConsoleEntry,
++	type BrowserConsoleLevel,
++	type BrowserConsoleOptions,
++	type BrowserErrorEntry,
++	type BrowserErrorOptions,
++	consoleCaptureResult,
++	errorCaptureResult,
++} from "../console-capture";
++import { assertDialogPolicy, type DialogPolicy, type DialogState } from "../dialogs";
++import { type BrowserDownload, responseFilename } from "../downloads";
++import {
++	type BrowserEmulateOptions,
++	type ClipboardActionResult,
++	type ClipboardReadResult,
++	validateEmulateOptions,
++} from "../emulation";
++import { type BrowserFrameInfo, pickFrame } from "../frames";
++import type { InProcessRunContext, InProcessRunTab } from "../in-process-run";
++import { parseUrlPattern, pushStateInPage } from "../navigation";
++import {
++	assertHarStartable,
++	buildHarEntry,
++	buildHarLog,
++	describeRoute,
++	type HarContentPolicy,
++	isTextualContentType,
++	matchesRequest,
++	normalizeAllowedDomains,
++	normalizeRouteOptions,
++	type NetworkPattern,
++	type NetworkRequestDetail,
++	type NetworkRequestRecord,
++	type NetworkRequestsOptions,
++	type NetworkResponseBody,
++	type NetworkRouteDescription,
++	type NetworkRouteOptions,
++	redactCredentialHeaders,
++	REQUEST_LOG_LIMIT,
++	RESPONSE_BODY_LIMIT_BYTES,
++	routeFulfills,
++	routeResponse,
++	samePattern,
++	toPublicRecord,
++	urlMatcher,
++	validatePattern,
++} from "../network";
++import { resolveOpTimeouts, resolveWaitTimeout } from "../op-timeouts";
++import { PAGE_DIALOGS_EXPRESSION, type PageDialog } from "../page-dialogs";
++import { DEFAULT_STYLE_PROPERTIES } from "../queries";
++import { extractReadableFromHtml, type ReadableFormat } from "../readable";
++import {
++	enableReact,
++	REACT_HOOK_INIT_SOURCE,
++	type ReactEnableResult,
++	type ReactPageEnvelope,
++	type ReactPageHost,
++	requireReactHookResult,
++} from "../react/devtools-hook";
++import { type ReactRendersAction, type ReactRendersResult, reactRendersSource } from "../react/renders";
++import { type ReactSuspenseBoundary, type ReactSuspenseOptions, reactSuspenseSource } from "../react/suspense";
++import {
++	type ReactInspectResult,
++	reactInspectResult,
++	reactInspectSource,
++	type ReactTreeNode,
++	type ReactTreeOptions,
++	reactTreeSource,
++} from "../react/tree";
++import { collectVitals, VITALS_INIT_SOURCE, type VitalsOptions, type VitalsResult } from "../react/vitals";
++import {
++	installCursorOverlay,
++	RecordingController,
++	removeCursorOverlay,
++	type RecordingFrameSource,
++	type RecordingFrameSourceStartParams,
++	type RecordingOptions,
++	type RecordingStartResult,
++	type RecordingStatus,
++	type RecordingStopResult,
++} from "../recording";
++import {
++	emitScreenshot,
++	emitScreenshotDiff,
++	type DiffScreenshotOptions,
++	type DiffScreenshotResult,
++	formatScreenshotLegend,
++	type PageScreenshotOptions,
++	pageScreenshotType,
++	type PdfOptions,
++	type ScreenshotAnnotationTarget,
++	type ScreenshotChangeResult,
++	ScreenshotHistory,
++	type ScreenshotOptions,
++	screenshotArea,
++	screenshotQuality,
++	screenshotScope,
++	screenshotThreshold,
++	validatePageScreenshotOptions,
++	validateScreenshotOptions,
++} from "../screenshot";
++import { FORM_SUMMARY_SOURCE, type FormSummary } from "../forms";
++import { normalizeSelectOptions, type SelectOptionInput, type SelectResult } from "../select-options";
++import {
++	type AriaSnapshotBaseline,
++	type AriaSnapshotDiffResult,
++	ariaSnapshotBaselineKey,
++	diffAriaSnapshot,
++	postProcessAriaSnapshot,
++} from "../snapshot-plus";
++import {
++	assertStorageKind,
++	type BrowserCookie,
++	type ClearCookiesOptions,
++	type CookieQueryOptions,
++	clearStorageInPage,
++	type LoadStateResult,
++	normalizeCookieArguments,
++	readOriginStorageInPage,
++	readStorageInPage,
++	readStorageStateFile,
++	restoreOriginStorageInPage,
++	type StorageKind,
++	type StorageStateOrigin,
++	storageEntries,
++	storageStatePath,
++	storageValue,
++	writeStorageInPage,
++} from "../storage-state";
++import {
++	type ExtractOptions,
++	extractArgs,
++	filterObservation,
++	type ObserveOptions,
++	optionalSelectorArgs,
++	type PendingElement,
++	pendingElement,
++	pressArgs,
++	scrollArgs,
++	scrollDeltas,
++} from "../tab-arguments";
++import type { Observation, ReadyInfo, SessionSnapshot } from "../tab-protocol";
++import { readFilePayloads } from "../upload-files";
++import type {
++	WebMcpEventsOptions,
++	WebMcpEventsResult,
++	WebMcpInvokeOptions,
++	WebMcpInvokeResult,
++	WebMcpListOptions,
++	WebMcpListResult,
++} from "../webmcp";
++import { PdfConverter } from "../../../markit/converters/pdf";
++import { HANDLE_ATTRIBUTE } from "../tern/dom";
++import { TERN_KIT_SOURCE, type TernAnnotation, type TernKitApi } from "../tern/page-kit";
++import { parseTernSelector, type TernSelector } from "../tern/selectors";
++import type { CamoufoxHost } from "./host";
++import { loadPlaywrightCore } from "./host";
++
++type WaitUntil = "load" | "domcontentloaded" | "networkidle0" | "networkidle2";
++type DragTarget = string | { readonly x: number; readonly y: number; readonly css?: boolean };
++type MouseButtonName = "left" | "right" | "middle" | "back" | "forward";
++
++interface BoundingBox {
++	x: number;
++	y: number;
++	width: number;
++	height: number;
++}
++
++interface ViewportOptions {
++	width: number;
++	height: number;
++	deviceScaleFactor?: number;
++	isMobile?: boolean;
++	hasTouch?: boolean;
++}
++
++/** Options a Camoufox tab opens with (the supervisor's acquire options, Camoufox-shaped). */
++export interface CamoufoxOpenOptions {
++	name: string;
++	viewport: ViewportOptions;
++	timeoutMs: number;
++	signal?: AbortSignal;
++	dialogs?: DialogPolicy;
++	allowedDomains?: string[];
++	initScripts?: string[];
++	downloadsPath?: string;
++	userAgent?: string;
++	insecure?: boolean;
++}
++
++interface InitScript {
++	id: string;
++	source: string;
++	/** Playwright disposable for the context init script, when the runtime returns one. */
++	dispose?: () => Promise<void>;
++}
++
++interface StoredRequest extends NetworkRequestRecord {
++	response?: PwResponse;
++	bodyPromise?: Promise<NetworkResponseBody | undefined>;
++	statusText?: string;
++}
++
++interface StoredRoute {
++	pattern: NetworkPattern;
++	options: NetworkRouteOptions;
++	/** The Playwright route handler registered for this route. */
++	handler: (route: PwRoute) => Promise<void>;
++}
++
++const CONSOLE_LIMIT = 500;
++const PDF_BYTES_TO_BASE64 = `bytes => {
++	let binary = "";
++	for (let at = 0; at < bytes.length; at += 0x8000) {
++		binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
++	}
++	return btoa(binary);
++}`;
++
++/** Playwright wait condition for an omp `waitUntil`. */
++function pwWaitUntil(waitUntil: WaitUntil | undefined): "load" | "domcontentloaded" | "networkidle" {
++	switch (waitUntil) {
++		case "domcontentloaded":
++			return "domcontentloaded";
++		case "networkidle0":
++		case "networkidle2":
++			return "networkidle";
++		default:
++			return "load";
++	}
++}
++
++/** Selector text for helper labels. */
++function describe(selector: string | TernSelector): string {
++	return typeof selector === "string" ? JSON.stringify(selector) : JSON.stringify(selector);
++}
++
++/** Whether a parsed selector has a Playwright locator equivalent (else it resolves through the page kit). */
++function locatorSelector(spec: TernSelector): boolean {
++	return spec.engine !== "id" && spec.engine !== "ariaRef" && spec.engine !== "handle" && spec.engine !== "ref";
++}
++
++/** A response seen by the Camoufox tab, as `tab.run` code and `waitForResponse` receive it. */
++export class CamoufoxResponse {
++	readonly #record: StoredRequest;
++	readonly #tab: CamoufoxTab;
++
++	constructor(record: StoredRequest, tab: CamoufoxTab) {
++		this.#record = record;
++		this.#tab = tab;
++	}
++
++	url(): string {
++		return this.#record.url;
++	}
++
++	status(): number {
++		return this.#record.status ?? 0;
++	}
++
++	statusText(): string {
++		return this.#record.statusText ?? "";
++	}
++
++	ok(): boolean {
++		return this.#record.ok ?? false;
++	}
++
++	headers(): Record<string, string> {
++		return { ...(this.#record.responseHeaders ?? {}) };
++	}
++
++	request(): { url(): string; method(): string; resourceType(): string } {
++		const record = this.#record;
++		return {
++			url: () => record.url,
++			method: () => record.method,
++			resourceType: () => record.resourceType,
++		};
++	}
++
++	async text(): Promise<string> {
++		const body = await this.#tab.loadResponseBody(this.#record);
++		if (!body) throw new ToolError(`Response body for ${this.#record.url} is no longer available`);
++		return typeof body.value === "string" ? body.value : Buffer.from(body.value.base64, "base64").toString("utf8");
++	}
++
++	async json(): Promise<unknown> {
++		return JSON.parse(await this.text()) as unknown;
++	}
++}
++
++export class CamoufoxTab implements InProcessRunTab {
++	readonly runLabel = "camoufox-run";
++	/** Display name every message of this tab calls the backend. */
++	readonly product = "Camoufox";
++	readonly #host: CamoufoxHost;
++	readonly #context: BrowserContext;
++	readonly #page: Page;
++	readonly #name: string;
++	#viewport: ViewportOptions;
++	#runContext: InProcessRunContext | undefined;
++	#runtime: JsRuntime | undefined;
++	#closed = false;
++	#lastTitle = "";
++	// Dialogs: Playwright auto-dismisses unless a listener handles; ours holds confirm/prompt.
++	#dialogPolicy: DialogPolicy | undefined;
++	#pendingDialog: Dialog | undefined;
++	// Console/errors.
++	readonly #console: Array<BrowserConsoleEntry | BrowserErrorEntry> = [];
++	#consoleSeq = 1;
++	#consoleDropped = 0;
++	// Network.
++	readonly #requests: StoredRequest[] = [];
++	readonly #requestRecords = new WeakMap<PwRequest, StoredRequest>();
++	#requestSeq = 0;
++	readonly #routes: StoredRoute[] = [];
++	#allowedDomains: string[] = [];
++	#allowlistHandler: ((route: PwRoute) => Promise<void>) | undefined;
++	#har: { content: HarContentPolicy; startSeq: number } | undefined;
++	// Downloads.
++	#downloadDir: string | undefined;
++	readonly #completedDownloads: BrowserDownload[] = [];
++	readonly #unclaimedDownloads: BrowserDownload[] = [];
++	readonly #downloadWaiters = new Set<(download: BrowserDownload) => void>();
++	// Init scripts, emulation, clipboard.
++	readonly #initScripts: InitScript[] = [];
++	#nextInitScript = 1;
++	#emulation: BrowserEmulateOptions = {};
++	#clipboardShim: string | undefined;
++	#reactHook = false;
++	#vitalsScript = false;
++	#cursorOverlay = false;
++	// Pointer/screenshot state.
++	readonly #pointerSpace = new PointerSpace();
++	#pointer: { x: number; y: number } | undefined;
++	readonly #screenshotHistory = new ScreenshotHistory();
++	readonly #ariaBaselines = new Map<string, AriaSnapshotBaseline>();
++	readonly #recording = new RecordingController();
++	#tracing = false;
++
++	constructor(opts: {
++		host: CamoufoxHost;
++		context: BrowserContext;
++		page: Page;
++		name: string;
++		viewport: ViewportOptions;
++	}) {
++		this.#host = opts.host;
++		this.#context = opts.context;
++		this.#page = opts.page;
++		this.#name = opts.name;
++		this.#viewport = { ...opts.viewport };
++		this.#installListeners();
++	}
++
++	/**
++	 * Open a tab: a fresh context (isolated cookies/storage) configured with
++	 * the open's dialog policy, allowlist, init scripts, downloads folder and
++	 * user agent, at `about:blank`; the first real navigation is the caller's.
++	 * The context closes again when configuration fails.
++	 */
++	static async open(host: CamoufoxHost, opts: CamoufoxOpenOptions): Promise<CamoufoxTab> {
++		const { context, page } = await host.newTabContext({
++			viewport: opts.viewport,
++			userAgent: opts.userAgent,
++			insecure: opts.insecure,
++		});
++		const tab = new CamoufoxTab({ host, context, page, name: opts.name, viewport: opts.viewport });
++		try {
++			if (opts.dialogs !== undefined) tab.#dialogPolicy = opts.dialogs;
++			if (opts.allowedDomains?.length) await tab.#setAllowedDomains(opts.allowedDomains);
++			await tab.#enableDownloads(opts.downloadsPath);
++			for (const source of opts.initScripts ?? []) await tab.addInitScript(source);
++			if (opts.signal?.aborted) throw new ToolAbortError("Browser tab open aborted");
++			return tab;
++		} catch (error) {
++			await tab.close({ timeoutMs: 5_000 }).catch(() => undefined);
++			throw error;
++		}
++	}
++
++	/** The raw Playwright page `tab.run` code sees (breaking vs Puppeteer: see file header). */
++	get page(): Page {
++		return this.#page;
++	}
++
++	/** The raw Playwright browser `tab.run` code sees. */
++	get browser(): CamoufoxHost["browser"] {
++		return this.#host.browser;
++	}
++
++	/** The tab's Playwright context (context-per-tab). */
++	get context(): BrowserContext {
++		return this.#context;
++	}
++
++	/** Why the tab is gone, once its page/context closed outside omp; undefined while it is there. */
++	get gone(): string | undefined {
++		if (this.#closed) return undefined;
++		if (this.#page.isClosed() || !this.#host.connected) {
++			return `Camoufox tab ${JSON.stringify(this.#name)}'s page closed outside omp`;
++		}
++		return undefined;
++	}
++
++	ensureRuntime(session: SessionSnapshot): JsRuntime {
++		this.#runtime ??= new JsRuntime({ initialCwd: session.cwd, sessionId: `camoufox-tab-${this.#name}` });
++		return this.#runtime;
++	}
++
++	discardRuntime(): void {
++		this.#runtime?.dispose();
++		this.#runtime = undefined;
++	}
++
++	setRunContext(context: InProcessRunContext): void {
++		this.#runContext = context;
++	}
++
++	clearRunContext(context: InProcessRunContext): void {
++		if (this.#runContext === context) this.#runContext = undefined;
++	}
++
++	/** Page facts the supervisor records for the tab. */
++	async readyInfo(): Promise<ReadyInfo> {
++		this.#lastTitle = await this.#page.title().catch(() => this.#lastTitle);
++		return {
++			url: this.#page.url(),
++			title: this.#lastTitle,
++			viewport: { ...this.#viewport },
++			targetId: `camoufox:${this.#name}`,
++		};
++	}
++
++	/** Close the tab's context (its page and storage go with it); the shared browser stays for other tabs. */
++	async close(_opts: { timeoutMs: number }): Promise<void> {
++		if (this.#closed) return;
++		this.#closed = true;
++		await this.#recording.close().catch(error => {
++			logger.warn("Failed to finalize a Camoufox browser recording during close", {
++				error: error instanceof Error ? error.message : String(error),
++			});
++		});
++		if (this.#tracing) {
++			this.#tracing = false;
++			await this.#context.tracing.stop().catch(() => undefined);
++		}
++		await this.#context.close().catch(() => undefined);
++	}
++
++	// ─── Plumbing ─────────────────────────────────────────────────────────
++
++	get #signal(): AbortSignal | undefined {
++		return this.#runContext?.signal;
++	}
++
++	get #cellMs(): number {
++		return this.#runContext ? Math.max(1, this.#runContext.deadline - Date.now()) : 30_000;
++	}
++
++	#requireRunContext(operation: string): InProcessRunContext {
++		if (!this.#runContext) throw new ToolError(`${operation} requires an active Camoufox browser run`);
++		return this.#runContext;
++	}
++
++	#unsupported(name: string, reason: string): ToolError {
++		return new ToolError(`tab.${name}() is not supported on the Camoufox browser backend: ${reason}`);
++	}
++
++	#installListeners(): void {
++		const page = this.#page;
++		page.on("dialog", dialog => void this.#onDialog(dialog));
++		page.on("console", message => {
++			const level = message.type();
++			const mapped: BrowserConsoleLevel =
++				level === "warning" ? "warn" : level === "error" || level === "debug" || level === "info" ? level : "log";
++			const location = message.location();
++			this.#pushConsole({
++				seq: this.#consoleSeq++,
++				ts: Date.now(),
++				type: "console",
++				level: mapped,
++				text: message.text(),
++				...(location.url ? { location: `${location.url}:${location.lineNumber}:${location.columnNumber}` } : {}),
++				args: [],
++			});
++		});
++		page.on("pageerror", error => {
++			this.#pushConsole({
++				seq: this.#consoleSeq++,
++				ts: Date.now(),
++				type: "pageerror",
++				level: "error",
++				text: error.message,
++				...(error.stack ? { stack: error.stack } : {}),
++			});
++		});
++		page.on("request", request => this.#onRequest(request));
++		page.on("response", response => this.#onResponse(response));
++		page.on("requestfailed", request => {
++			const record = this.#recordFor(request);
++			const failure = request.failure()?.errorText ?? "request failed";
++			if (record) {
++				record.failureText = failure;
++				record.durationMs = Date.now() - record.ts;
++			}
++			this.#pushConsole({
++				seq: this.#consoleSeq++,
++				ts: Date.now(),
++				type: "requestfailed",
++				level: "error",
++				text: `${request.method()} ${request.url()} ${failure}`,
++				location: request.url(),
++			});
++		});
++		page.on("download", download => void this.#onDownload(download));
++		page.on("framenavigated", frame => {
++			if (frame === page.mainFrame()) {
++				void page
++					.title()
++					.then(title => {
++						this.#lastTitle = title;
++					})
++					.catch(() => undefined);
++			}
++		});
++	}
++
++	#pushConsole(entry: BrowserConsoleEntry | BrowserErrorEntry): void {
++		this.#console.push(entry);
++		if (this.#console.length > CONSOLE_LIMIT) {
++			this.#console.splice(0, this.#console.length - CONSOLE_LIMIT);
++			this.#consoleDropped++;
++		}
++	}
++
++	async #onDialog(dialog: Dialog): Promise<void> {
++		const type = dialog.type();
++		if (type === "alert" || type === "beforeunload" || this.#dialogPolicy === "accept") {
++			await dialog.accept().catch(() => undefined);
++			return;
++		}
++		if (this.#dialogPolicy === "dismiss") {
++			await dialog.dismiss().catch(() => undefined);
++			return;
++		}
++		// Held for tab.handleDialog(); a second dialog dismisses the first held one.
++		const previous = this.#pendingDialog;
++		this.#pendingDialog = dialog;
++		if (previous && previous !== dialog) await previous.dismiss().catch(() => undefined);
++	}
++
++	// ─── Selectors, kit, evaluate ─────────────────────────────────────────
++
++	#spec(selector: string | TernSelector): TernSelector {
++		if (typeof selector === "object" && selector !== null && typeof selector.engine === "string") return selector;
++		if (typeof selector !== "string" || selector.length === 0) {
++			throw new ToolError(
++				`Selector must be a non-empty string (CSS, or aria/… text/… xpath/… pierce/… label/… placeholder/… testid/… alt/… title/… role/…); got ${JSON.stringify(selector)}`,
++			);
++		}
++		return parseTernSelector(selector);
++	}
++
++	/** The frame a helper acts in: the main page, or the child frame `framePath` (an index path) names. */
++	#frameOf(framePath: string | null): Page | Frame {
++		if (!framePath) return this.#page;
++		let frame: Frame = this.#page.mainFrame();
++		for (const part of framePath.split(".")) {
++			const child = frame.childFrames()[Number(part)];
++			if (!child) throw new ToolError(`Frame ${JSON.stringify(framePath)} is no longer on the page`);
++			frame = child;
++		}
++		return frame;
++	}
++
++	/** Index path of a Playwright frame (`"0"`, `"1.0"`), or null for the main frame. */
++	#framePath(frame: Frame): string | null {
++		if (frame === this.#page.mainFrame()) return null;
++		const parts: string[] = [];
++		let current: Frame | null = frame;
++		while (current && current !== this.#page.mainFrame()) {
++			const parent: Frame | null = current.parentFrame();
++			if (!parent) break;
++			parts.unshift(String(parent.childFrames().indexOf(current)));
++			current = parent;
++		}
++		return parts.join(".");
++	}
++
++	/**
++	 * Translate a parsed selector to a Playwright locator in `root`.
++	 * `role/<role>[name="…"]` and `aria/Name[role="…"]` become `getByRole`;
++	 * semantic engines become their `getBy*`; `text/` is Playwright's text
++	 * engine (substring, smallest matching element — Puppeteer's text engine
++	 * matches deepest elements containing the text, the same practical set).
++	 */
++	#locator(spec: TernSelector, root: Page | Frame): Locator {
++		switch (spec.engine) {
++			case "css":
++			case "pierce":
++				return root.locator(spec.query).first();
++			case "xpath":
++				return root.locator(`xpath=${spec.query}`).first();
++			case "text":
++				return root.locator(`text=${spec.query}`).first();
++			case "label":
++				return root.getByLabel(spec.query).first();
++			case "placeholder":
++				return root.getByPlaceholder(spec.query).first();
++			case "testid":
++				return root.getByTestId(spec.query).first();
++			case "alt":
++				return root.getByAltText(spec.query).first();
++			case "title":
++				return root.getByTitle(spec.query).first();
++			case "role": {
++				const match = /^([a-zA-Z][\w-]*)(?:\[name=(?:"([^"]*)"|'([^']*)'|([^\]]+?))( exact)?\])?$/.exec(spec.query.trim());
++				if (!match) return root.locator(`role=${spec.query}`).first();
++				const name = match[2] ?? match[3] ?? match[4];
++				return root
++					.getByRole(match[1] as Parameters<Page["getByRole"]>[0], {
++						...(name !== undefined ? { name, exact: match[5] !== undefined } : {}),
++					})
++					.first();
++			}
++			case "aria": {
++				if (spec.role) {
++					return root
++						.getByRole(spec.role as Parameters<Page["getByRole"]>[0], {
++							...(spec.name !== undefined ? { name: spec.name } : {}),
++						})
++						.first();
++				}
++				if (spec.name !== undefined) return root.getByText(spec.name).first();
++				return root.locator("body").first();
++			}
++			default:
++				throw new ToolError(`Selector ${JSON.stringify(spec)} resolves through the page kit, not a locator`);
++		}
++	}
++
++	/** Call a page-kit method in `frame`, installing the kit in that document when absent. */
++	async #kit<T>(method: keyof TernKitApi, args: unknown[], frame: string | null = null): Promise<T> {
++		const root = this.#frameOf(frame);
++		const call = async (): Promise<{ missing?: true; value?: T }> =>
++			(await root.evaluate(
++				([name, callArgs]: [string, unknown[]]) => {
++					const kit = (globalThis as unknown as { __ompTernKit?: Record<string, (...a: unknown[]) => unknown> })
++						.__ompTernKit;
++					if (!kit) return { missing: true as const };
++					return Promise.resolve(kit[name]!(...callArgs)).then(value => ({ value: value as T }));
++				},
++				[method, args] as [string, unknown[]],
++			)) as { missing?: true; value?: T };
++		let result = await call();
++		if (result.missing) {
++			await root.evaluate(TERN_KIT_SOURCE);
++			result = await call();
++			if (result.missing) throw new ToolError("The Camoufox page kit could not be installed in this document");
++		}
++		return result.value as T;
++	}
++
++	/** Evaluate user code in the page world of `frame`, surfacing page exceptions as ToolErrors. */
++	async #evalUser(label: string, fn: unknown, args: unknown[], frame: string | null): Promise<unknown> {
++		const root = this.#frameOf(frame);
++		try {
++			if (typeof fn === "function") {
++				const source = fn.toString();
++				return await root.evaluate(
++					([fnSource, fnArgs]: [string, unknown[]]) => {
++						const compiled = (0, eval)(`(${fnSource})`) as (...a: unknown[]) => unknown;
++						return compiled(...fnArgs);
++					},
++					[source, args] as [string, unknown[]],
++				);
++			}
++			if (typeof fn !== "string") throw new ToolError(`${label} expects a function or a source string`);
++			// Expression, or a statement list when it does not compile as one (Tern's userSourceFunction rule).
++			let body = `return (\n${fn}\n);`;
++			try {
++				new Function(body);
++			} catch {
++				try {
++					new Function(fn);
++					body = fn;
++				} catch {
++					/* keep the expression form; the page reports its syntax error */
++				}
++			}
++			return await root.evaluate(`(() => {\n${body}\n})()`);
++		} catch (error) {
++			if (error instanceof ToolError) throw error;
++			const message = error instanceof Error ? error.message : String(error);
++			throw new ToolError(`${label} threw a JavaScript exception:\n${message.split("\n")[0]}`);
++		}
++	}
++
++	/** Evaluate an expression source (an IIFE string) in the main page world. */
++	async #evalExpression(source: string, signal?: AbortSignal): Promise<unknown> {
++		throwIfAborted(signal);
++		return await untilAborted(signal, () => this.#page.evaluate(source));
++	}
++
++	/** Kit read of one property of the first match; null when nothing matches. */
++	async #read<T>(
++		selector: string | TernSelector,
++		prop: string,
++		arg?: unknown,
++		frame: string | null = null,
++	): Promise<T | null> {
++		return await this.#kit<T | null>("read", [this.#spec(selector), prop, arg], frame);
++	}
++
++	/** Action timeout for a locator op: the run budget, bounded like Tern's op timeouts. */
++	#actionTimeout(): number {
++		return resolveOpTimeouts(this.#cellMs).budgetBound;
++	}
++
++	/**
++	 * Run a locator action for `selector`, or the kit-target + mouse path for
++	 * id/ariaRef/handle selectors. `act` receives the locator; `point` the
++	 * kit-resolved centre for click-like actions.
++	 */
++	async #withTarget<T>(
++		selector: string | TernSelector,
++		frame: string | null,
++		action: "click" | "hover" | "check" | "type" | "fill" | "focus" | "point",
++		act: (locator: Locator) => Promise<T>,
++		point?: (centre: { x: number; y: number }) => Promise<T>,
++	): Promise<T> {
++		const spec = this.#spec(selector);
++		if (locatorSelector(spec)) {
++			return await act(this.#locator(spec, this.#frameOf(frame)));
++		}
++		if (!point) {
++			// Focus/prepare through the kit, then the caller drives the keyboard.
++			if (action === "focus") await this.#kit("focus", [spec], frame);
++			return await act(this.#locator({ engine: "css", query: ":focus" }, this.#frameOf(frame)));
++		}
++		const target = await this.#kit<{ ok: boolean; x?: number; y?: number; reason?: string; count?: number }>(
++			"target",
++			[spec, action === "point" ? "point" : action],
++			frame,
++		);
++		if (!target.ok || target.x === undefined || target.y === undefined) {
++			throw new ToolError(
++				`No actionable element matches ${describe(selector)} (${target.reason ?? "missing"}, ${target.count ?? 0} match(es))`,
++			);
++		}
++		let { x, y } = target;
++		if (frame) {
++			const offset = await this.#frameOffset(frame);
++			x += offset.x;
++			y += offset.y;
++		}
++		return await point({ x, y });
++	}
++
++	/** Viewport offset of a child frame's content box, summed up its ancestors. */
++	async #frameOffset(framePath: string): Promise<{ x: number; y: number }> {
++		let x = 0;
++		let y = 0;
++		let frame: Frame = this.#page.mainFrame();
++		for (const part of framePath.split(".")) {
++			const index = Number(part);
++			const origin = await this.#kit<{ x: number; y: number } | null>(
++				"frameOrigin",
++				[index],
++				this.#framePath(frame),
++			).catch(() => null);
++			if (origin) {
++				x += origin.x;
++				y += origin.y;
++			}
++			const child = frame.childFrames()[index];
++			if (!child) break;
++			frame = child;
++		}
++		return { x, y };
++	}
++
++	// ─── Navigation ───────────────────────────────────────────────────────
++
++	/** Navigate and wait for `waitUntil` (default `load`). */
++	async goto(url: string, opts?: { waitUntil?: WaitUntil; timeoutMs?: number }): Promise<void> {
++		await this.gotoResponse(url, opts);
++	}
++
++	/** {@link goto}, resolving the main document's response (null when none was reported). */
++	async gotoResponse(
++		address: string,
++		opts?: { waitUntil?: WaitUntil; timeoutMs?: number },
++	): Promise<CamoufoxResponse | null> {
++		const current = this.#page.url();
++		const url = URL.canParse(address) || !URL.canParse(address, current) ? address : new URL(address, current).href;
++		const timeout = opts?.timeoutMs ?? this.#actionTimeout();
++		const response = await untilAborted(this.#signal, () =>
++			this.#page.goto(url, { waitUntil: pwWaitUntil(opts?.waitUntil), timeout }),
++		);
++		this.#lastTitle = await this.#page.title().catch(() => this.#lastTitle);
++		if (!response) return null;
++		const record = this.#recordFor(response.request());
++		return record ? new CamoufoxResponse(record, this) : null;
++	}
++
++	async #history(go: "back" | "forward" | "reload", opts?: { waitUntil?: WaitUntil }): Promise<string> {
++		const options = { waitUntil: pwWaitUntil(opts?.waitUntil), timeout: this.#actionTimeout() };
++		if (go === "back") await this.#page.goBack(options).catch(() => null);
++		else if (go === "forward") await this.#page.goForward(options).catch(() => null);
++		else await this.#page.reload(options);
++		this.#lastTitle = await this.#page.title().catch(() => this.#lastTitle);
++		return this.#page.url();
++	}
++
++	/** Go back one history entry (no-op at the start of history). */
++	async back(opts?: { waitUntil?: WaitUntil }): Promise<string> {
++		return await this.#history("back", opts);
++	}
++
++	/** Go forward one history entry (no-op at the end of history). */
++	async forward(opts?: { waitUntil?: WaitUntil }): Promise<string> {
++		return await this.#history("forward", opts);
++	}
++
++	/** Reload the document. */
++	async reload(opts?: { waitUntil?: WaitUntil }): Promise<string> {
++		return await this.#history("reload", opts);
++	}
++
++	/** Client-side navigation (`history.pushState`). */
++	async pushState(url: string): Promise<string> {
++		const result = await this.#evalUser("tab.pushState()", pushStateInPage, [url], null);
++		return typeof result === "string" ? result : this.#page.url();
++	}
++
++	/** Wait for the next navigation (start it before the action that navigates). */
++	async waitForNavigation(opts?: { waitUntil?: WaitUntil; timeout?: number }): Promise<CamoufoxResponse | null> {
++		const timeout = resolveWaitTimeout(this.#cellMs, opts?.timeout ?? this.#actionTimeout());
++		await this.#page.waitForLoadState(pwWaitUntil(opts?.waitUntil), { timeout }).catch(() => undefined);
++		return null;
++	}
++
++	/** Wait until the URL contains `pattern` (string) or matches it (RegExp). */
++	async waitForUrl(pattern: string | RegExp, opts?: { timeout?: number }): Promise<string> {
++		const matches = urlMatcher(parseUrlPattern(pattern));
++		const timeoutMs = resolveWaitTimeout(this.#cellMs, opts?.timeout);
++		const deadline = Date.now() + timeoutMs;
++		for (;;) {
++			if (matches(this.#page.url())) return this.#page.url();
++			if (Date.now() >= deadline) {
++				throw new ToolError(`tab.waitForUrl(${String(pattern)}) timed out after ${timeoutMs}ms: the URL is ${this.#page.url()}`);
++			}
++			await untilAborted(this.#signal, () => Bun.sleep(50));
++		}
++	}
++
++	/** The current URL. */
++	url(): string {
++		return this.#page.url();
++	}
++
++	/** The title as last reported, without asking the page. */
++	get lastTitle(): string {
++		return this.#lastTitle;
++	}
++
++	/** The document title. */
++	async title(): Promise<string> {
++		this.#lastTitle = await this.#page.title();
++		return this.#lastTitle;
++	}
++
++	/** The page layout size. */
++	viewport(): ReadyInfo["viewport"] {
++		const size = this.#page.viewportSize();
++		return size
++			? { width: size.width, height: size.height, deviceScaleFactor: this.#viewport.deviceScaleFactor }
++			: { ...this.#viewport };
++	}
++
++	/** Resize the page viewport (Playwright `setViewportSize`; scale needs a new context and is refused). */
++	async setViewport(viewport: ViewportOptions): Promise<void> {
++		if (
++			viewport.deviceScaleFactor !== undefined &&
++			viewport.deviceScaleFactor !== (this.#viewport.deviceScaleFactor ?? 1)
++		) {
++			throw this.#unsupported(
++				"emulate",
++				"deviceScaleFactor is fixed when the tab's context is created; reopen the tab with the viewport scale",
++			);
++		}
++		await this.#page.setViewportSize({ width: Math.round(viewport.width), height: Math.round(viewport.height) });
++		this.#viewport = { ...this.#viewport, width: viewport.width, height: viewport.height };
++		this.#pointerSpace.resized({ width: viewport.width, height: viewport.height });
++	}
++
++	// ─── Interaction ──────────────────────────────────────────────────────
++
++	#button(name: MouseButtonName | undefined): "left" | "right" | "middle" {
++		const button = name ?? "left";
++		if (button === "back" || button === "forward") {
++			throw this.#unsupported("mouseDown", `the ${button} mouse button cannot be synthesised (left, right, middle only)`);
++		}
++		return button;
++	}
++
++	async click(
++		selector: string,
++		options?: { button?: MouseButtonName; count?: number; waitUnobscured?: number },
++	): Promise<void> {
++		await this.clickIn(selector, null, options);
++	}
++
++	/** {@link click} inside `frame`. Playwright's actionability wait covers `waitUnobscured`. */
++	async clickIn(
++		selector: string | TernSelector,
++		frame: string | null,
++		options?: { button?: MouseButtonName; count?: number; waitUnobscured?: number },
++	): Promise<void> {
++		const count = Math.max(1, Math.floor(options?.count ?? 1));
++		const button = this.#button(options?.button);
++		await this.#withTarget(
++			selector,
++			frame,
++			"click",
++			locator => locator.click({ button, clickCount: count, timeout: this.#actionTimeout() }),
++			async centre => {
++				await this.#page.mouse.click(centre.x, centre.y, { button, clickCount: count });
++				this.#pointer = centre;
++			},
++		);
++	}
++
++	async dblclick(
++		selector: string | TernSelector,
++		frameOrOptions: string | null | { waitUnobscured?: number } = null,
++	): Promise<void> {
++		const frame = typeof frameOrOptions === "string" ? frameOrOptions : null;
++		await this.#withTarget(
++			selector,
++			frame,
++			"click",
++			locator => locator.dblclick({ timeout: this.#actionTimeout() }),
++			async centre => {
++				await this.#page.mouse.dblclick(centre.x, centre.y);
++				this.#pointer = centre;
++			},
++		);
++	}
++
++	async hover(selector: string | TernSelector, frame: string | null = null): Promise<void> {
++		await this.#withTarget(
++			selector,
++			frame,
++			"hover",
++			locator => locator.hover({ timeout: this.#actionTimeout() }),
++			async centre => {
++				await this.#page.mouse.move(centre.x, centre.y);
++				this.#pointer = centre;
++			},
++		);
++	}
++
++	async focus(selector: string | TernSelector, frame: string | null = null): Promise<void> {
++		const spec = this.#spec(selector);
++		if (locatorSelector(spec)) {
++			await this.#locator(spec, this.#frameOf(frame)).focus({ timeout: this.#actionTimeout() });
++			return;
++		}
++		await this.#kit("focus", [spec], frame);
++	}
++
++	async #setChecked(selector: string | TernSelector, desired: boolean, frame: string | null): Promise<void> {
++		const spec = this.#spec(selector);
++		if (locatorSelector(spec)) {
++			const locator = this.#locator(spec, this.#frameOf(frame));
++			if (desired) await locator.check({ timeout: this.#actionTimeout() });
++			else await locator.uncheck({ timeout: this.#actionTimeout() });
++			return;
++		}
++		const checked = async (): Promise<boolean> =>
++			(await this.#kit<{ checked: boolean }>("checkState", [spec], frame)).checked;
++		if ((await checked()) === desired) return;
++		await this.clickIn(spec, frame);
++		if ((await checked()) !== desired) {
++			throw new ToolError(
++				`tab.${desired ? "check" : "uncheck"}(${describe(selector)}) clicked the element but it is still ${desired ? "unchecked" : "checked"}`,
++			);
++		}
++	}
++
++	/** Check a checkbox, radio or ARIA switch (clicks only when needed). */
++	async check(selector: string | TernSelector, frame: string | null = null): Promise<void> {
++		await this.#setChecked(selector, true, frame);
++	}
++
++	/** Uncheck a checkbox or ARIA switch (clicks only when needed). */
++	async uncheck(selector: string | TernSelector, frame: string | null = null): Promise<void> {
++		await this.#setChecked(selector, false, frame);
++	}
++
++	/** Type `text` into the element with trusted key events, at the end of its content. */
++	async type(selector: string | TernSelector, text: string, frame: string | null = null): Promise<void> {
++		const spec = this.#spec(selector);
++		if (locatorSelector(spec)) {
++			const locator = this.#locator(spec, this.#frameOf(frame));
++			await locator.focus({ timeout: this.#actionTimeout() });
++			await locator.pressSequentially(String(text), { timeout: this.#actionTimeout() });
++			return;
++		}
++		await this.#kit("caretToEnd", [spec], frame);
++		await this.#page.keyboard.type(String(text));
++	}
++
++	/** Replace the element's value (Playwright fill; picked controls set through the kit). */
++	async fill(selector: string | TernSelector, value: string, frame: string | null = null): Promise<void> {
++		const spec = this.#spec(selector);
++		const text = String(value);
++		if (locatorSelector(spec)) {
++			try {
++				await this.#locator(spec, this.#frameOf(frame)).fill(text, { timeout: this.#actionTimeout() });
++				return;
++			} catch (error) {
++				// Selects and date/time/color/range inputs are not fillable: the kit sets them directly.
++				const message = error instanceof Error ? error.message : String(error);
++				if (!/not an <input>|not editable|element is not/i.test(message)) throw error;
++			}
++		}
++		const prepared = await this.#kit<{ mode: "insert" | "done" }>("prepareFill", [spec, text], frame);
++		if (prepared.mode === "done") return;
++		if (text.length > 0) await this.#page.keyboard.type(text);
++		else await this.#page.keyboard.press("Backspace");
++	}
++
++	/** Press a key (or `Mod+Key` combo), optionally after focusing an element. */
++	async press(key: string, opts?: { selector?: string } | string): Promise<void> {
++		await this.pressIn(key, opts, null);
++	}
++
++	async pressIn(
++		keyArg: string,
++		optsArg: { selector?: string | TernSelector } | string | undefined,
++		frame: string | null,
++	): Promise<void> {
++		const { key, opts } = pressArgs(keyArg, optsArg);
++		if (opts?.selector) await this.focus(opts.selector, frame);
++		await this.#page.keyboard.press(key);
++	}
++
++	/** Hold a key down (modifiers apply to later input). */
++	async keyDown(key: string): Promise<void> {
++		await this.#page.keyboard.down(key);
++	}
++
++	/** Release a held key. */
++	async keyUp(key: string): Promise<void> {
++		await this.#page.keyboard.up(key);
++	}
++
++	/** Type `text` into whatever has focus (trusted key events). */
++	async keyboardType(text: string): Promise<void> {
++		await this.#page.keyboard.type(String(text));
++	}
++
++	async mouseMove(x: number, y: number, opts?: { steps?: number; css?: boolean }): Promise<void> {
++		if (!Number.isFinite(x) || !Number.isFinite(y)) throw new ToolError("mouseMove coordinates must be finite numbers");
++		const to = this.#pointerSpace.toViewport({ x, y, css: opts?.css });
++		await this.#page.mouse.move(to.x, to.y, { steps: Math.max(1, Math.floor(opts?.steps ?? 1)) });
++		this.#pointer = to;
++	}
++
++	async mouseDown(opts?: { button?: MouseButtonName; clickCount?: number }): Promise<void> {
++		await this.#page.mouse.down({ button: this.#button(opts?.button), clickCount: opts?.clickCount ?? 1 });
++	}
++
++	async mouseUp(opts?: { button?: MouseButtonName; clickCount?: number }): Promise<void> {
++		await this.#page.mouse.up({ button: this.#button(opts?.button), clickCount: opts?.clickCount ?? 1 });
++	}
++
++	async clickAt(
++		x: number,
++		y: number,
++		opts?: { button?: MouseButtonName; count?: number; css?: boolean },
++	): Promise<void> {
++		if (!Number.isFinite(x) || !Number.isFinite(y)) throw new ToolError("clickAt coordinates must be finite numbers");
++		const point = this.#pointerSpace.toViewport({ x, y, css: opts?.css });
++		await this.#page.mouse.click(point.x, point.y, {
++			button: this.#button(opts?.button),
++			clickCount: Math.max(1, Math.floor(opts?.count ?? 1)),
++		});
++		this.#pointer = point;
++	}
++
++	/** A trusted wheel event at the pointer (the viewport centre before any pointer move). */
++	async wheel(dx: unknown, dy?: unknown): Promise<void> {
++		const { deltaX, deltaY } = scrollDeltas("tab.wheel()", dx, dy);
++		if (this.#pointer) await this.#page.mouse.move(this.#pointer.x, this.#pointer.y);
++		await this.#page.mouse.wheel(deltaX, deltaY);
++	}
++
++	/** Scroll the page (trusted wheel) or an element (`scrollBy` through the kit). */
++	async scroll(dxArg: unknown, dyArg?: unknown, scrollOpts?: { selector?: string }): Promise<void> {
++		const { dx, dy, opts } = scrollArgs(dxArg, dyArg, scrollOpts);
++		if (opts?.selector) {
++			await this.#kit("scrollBy", [this.#spec(opts.selector), dx, dy]);
++			return;
++		}
++		await this.wheel(dx, dy);
++	}
++
++	async #dragPoint(target: DragTarget, role: string): Promise<{ x: number; y: number }> {
++		if (typeof target === "string") {
++			const box = await this.box(target);
++			if (!box) throw new ToolError(`tab.drag() ${role} ${JSON.stringify(target)} matched no visible element`);
++			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
++		}
++		if (target && Number.isFinite(target.x) && Number.isFinite(target.y)) return this.#pointerSpace.toViewport(target);
++		throw new ToolError("Drag target must be a selector string or { x: number, y: number } point");
++	}
++
++	/** Trusted drag from one selector/point to another. */
++	async drag(from: DragTarget, to: DragTarget): Promise<void> {
++		const start = await this.#dragPoint(from, "from");
++		const end = await this.#dragPoint(to, "to");
++		await this.#page.mouse.move(start.x, start.y);
++		await this.#page.mouse.down();
++		await this.#page.mouse.move(end.x, end.y, { steps: 10 });
++		await this.#page.mouse.up();
++		this.#pointer = end;
++	}
++
++	/** Outline the element for `duration` ms (default 2000). */
++	async highlight(
++		selector: string | TernSelector,
++		opts?: { duration?: number },
++		frame: string | null = null,
++	): Promise<void> {
++		const duration = opts?.duration ?? 2_000;
++		if (!Number.isFinite(duration) || duration < 0) {
++			throw new ToolError("highlight duration must be a non-negative number");
++		}
++		const id = `omp-highlight-${crypto.randomUUID()}`;
++		await this.#kit("highlight", [this.#spec(selector), id], frame);
++		try {
++			await untilAborted(this.#signal, () => Bun.sleep(duration));
++		} finally {
++			await this.#kit("removeOverlay", [id], frame).catch(() => undefined);
++		}
++	}
++
++	/** Scroll the element into view. */
++	async scrollIntoView(selector: string | TernSelector, frame: string | null = null): Promise<void> {
++		const spec = this.#spec(selector);
++		if (locatorSelector(spec)) {
++			await this.#locator(spec, this.#frameOf(frame)).scrollIntoViewIfNeeded({ timeout: this.#actionTimeout() });
++			return;
++		}
++		await this.#kit("scrollIntoView", [spec], frame);
++	}
++
++	/** Select `<select>` options by value, label, or zero-based index (kit semantics, Tern-identical). */
++	async select(selector: string | TernSelector, ...values: SelectOptionInput[]): Promise<SelectResult> {
++		return await this.selectIn(selector, values, null);
++	}
++
++	/** {@link select} inside `frame`. */
++	async selectIn(
++		selector: string | TernSelector,
++		values: SelectOptionInput[],
++		frame: string | null,
++	): Promise<SelectResult> {
++		const choices = normalizeSelectOptions(values, { coercePrimitives: true });
++		return await this.#kit<SelectResult>("select", [this.#spec(selector), choices], frame);
++	}
++
++	/** Summarize the form `selector` names or sits in, that element's controls, or every form. */
++	async form(selector?: string | TernSelector): Promise<FormSummary | FormSummary[] | null> {
++		if (selector === undefined) {
++			return (await this.#evalUser("tab.form()", FORM_SUMMARY_SOURCE, [null], null)) as FormSummary[];
++		}
++		if ((await this.count(selector)) === 0) return null;
++		return (await this.evaluateOnElement(this.#spec(selector), FORM_SUMMARY_SOURCE, [], null)) as FormSummary;
++	}
++
++	/**
++	 * Upload files: a file input (or its label) gets the files through
++	 * Playwright's `setInputFiles`; any other element gets them dropped
++	 * through the kit.
++	 */
++	async uploadFile(selector: string | TernSelector, ...paths: Array<string | string[]>): Promise<void> {
++		await this.uploadFileIn(selector, paths.flat(), null);
++	}
++
++	/** {@link uploadFile} inside `frame`. */
++	async uploadFileIn(selector: string | TernSelector, filePaths: string[], frame: string | null): Promise<void> {
++		if (filePaths.length === 0) throw new ToolError("tab.uploadFile() requires at least one file path");
++		const cwd = this.#requireRunContext("tab.uploadFile()").session.cwd;
++		const absolute = filePaths.map(filePath => resolveToCwd(filePath, cwd));
++		for (const file of absolute) {
++			try {
++				await fs.promises.access(file);
++			} catch {
++				throw new ToolError(`tab.uploadFile() cannot read ${file}`);
++			}
++		}
++		const spec = this.#spec(selector);
++		await this.waitForSelectorIn(spec, undefined, frame);
++		const fileInput = await this.#kit<boolean>("isFileInput", [spec], frame).catch(() => false);
++		if (fileInput && locatorSelector(spec)) {
++			await this.#locator(spec, this.#frameOf(frame)).setInputFiles(absolute, { timeout: this.#actionTimeout() });
++			return;
++		}
++		await this.#kit("setFiles", [spec, await readFilePayloads(absolute)], frame);
++	}
++
++	// ─── Queries ──────────────────────────────────────────────────────────
++
++	/** The element's rendered text (the page `<body>` without a selector), or null. */
++	async text(selector: string | TernSelector = "body", frame: string | null = null): Promise<string | null> {
++		return await this.#read<string>(selector, "text", undefined, frame);
++	}
++
++	/** The element's inner HTML (the page `<body>` without a selector), or null. */
++	async html(selector: string | TernSelector = "body", frame: string | null = null): Promise<string | null> {
++		return await this.#read<string>(selector, "html", undefined, frame);
++	}
++
++	/** The form element's value, or null. */
++	async value(selector: string | TernSelector, frame: string | null = null): Promise<string | string[] | null> {
++		return await this.#read<string | string[] | null>(selector, "value", undefined, frame);
++	}
++
++	/** One attribute, or null. */
++	async attr(selector: string | TernSelector, name: string, frame: string | null = null): Promise<string | null> {
++		return await this.#read<string | null>(selector, "attr", name, frame);
++	}
++
++	/** How many elements match. */
++	async count(selector: string | TernSelector, frame: string | null = null): Promise<number> {
++		return await this.#kit<number>("count", [this.#spec(selector)], frame);
++	}
++
++	/** The element's box in main-frame viewport px, or null. */
++	async box(selector: string | TernSelector, frame: string | null = null): Promise<BoundingBox | null> {
++		const box = await this.#read<BoundingBox>(selector, "box", undefined, frame);
++		if (!box || !frame) return box;
++		const offset = await this.#frameOffset(frame);
++		return { ...box, x: box.x + offset.x, y: box.y + offset.y };
++	}
++
++	/** Computed styles, or null. */
++	async styles(
++		selector: string | TernSelector,
++		props: string[] = [...DEFAULT_STYLE_PROPERTIES],
++		frame: string | null = null,
++	): Promise<Record<string, string> | null> {
++		return await this.#read<Record<string, string>>(selector, "styles", props, frame);
++	}
++
++	/** Whether the element is visible. */
++	async isVisible(selector: string | TernSelector, frame: string | null = null): Promise<boolean> {
++		return (await this.#read<boolean>(selector, "visible", undefined, frame)) === true;
++	}
++
++	/** Whether the element is enabled. */
++	async isEnabled(selector: string | TernSelector, frame: string | null = null): Promise<boolean> {
++		return (await this.#read<boolean>(selector, "enabled", undefined, frame)) === true;
++	}
++
++	/** Whether the element is checked. */
++	async isChecked(selector: string | TernSelector, frame: string | null = null): Promise<boolean> {
++		return (await this.#read<boolean>(selector, "checked", undefined, frame)) === true;
++	}
++
++	/** Wait until `text` appears in the body (or a matching element). */
++	async waitForText(
++		text: string | RegExp,
++		opts: { timeout?: number; selector?: string; exact?: boolean } = {},
++	): Promise<void> {
++		const label = `tab.waitForText(${text instanceof RegExp ? String(text) : JSON.stringify(text)})`;
++		const timeoutMs = resolveWaitTimeout(this.#cellMs, opts.timeout);
++		const deadline = Date.now() + timeoutMs;
++		const root = opts.selector ? this.#spec(opts.selector) : null;
++		for (;;) {
++			const found =
++				text instanceof RegExp
++					? await this.#page
++							.evaluate(
++								([source, flags, scope]: [string, string, string | null]) => {
++									const element = scope ? document.querySelector(scope) : document.body;
++									return !!element && new RegExp(source, flags).test(element.innerText);
++								},
++								[text.source, text.flags.replace("g", ""), opts.selector ?? null] as [string, string, string | null],
++							)
++							.catch(() => false)
++					: await this.#kit<boolean>("hasText", [text, root, opts.exact === true]).catch(() => false);
++			if (found) return;
++			if (Date.now() >= deadline) throw new ToolError(`${label} timed out after ${timeoutMs}ms`);
++			await untilAborted(this.#signal, () => Bun.sleep(50));
++		}
++	}
++
++	/** Wait for a visible matching element and return its handle. */
++	async waitFor(selector: string, opts?: { timeout?: number }): Promise<CamoufoxElementHandle> {
++		return await this.waitForIn(selector, opts, null);
++	}
++
++	async waitForIn(
++		selector: string | TernSelector,
++		opts: { timeout?: number } | undefined,
++		frame: string | null,
++	): Promise<CamoufoxElementHandle> {
++		const spec = this.#spec(selector);
++		const timeoutMs = resolveWaitTimeout(this.#cellMs, opts?.timeout);
++		const deadline = Date.now() + timeoutMs;
++		for (;;) {
++			if ((await this.#read<boolean>(spec, "visible", undefined, frame).catch(() => false)) === true) {
++				return new CamoufoxElementHandle(this, spec, frame);
++			}
++			if (Date.now() >= deadline) {
++				throw new ToolError(`tab.waitFor(${describe(selector)}) timed out after ${timeoutMs}ms`);
++			}
++			await untilAborted(this.#signal, () => Bun.sleep(50));
++		}
++	}
++
++	/** Wait for a matching element (`visible`/`hidden` like Puppeteer); null once hidden/absent. */
++	async waitForSelector(
++		selector: string,
++		opts?: { timeout?: number; visible?: boolean; hidden?: boolean },
++	): Promise<CamoufoxElementHandle | null> {
++		return await this.waitForSelectorIn(selector, opts, null);
++	}
++
++	async waitForSelectorIn(
++		selector: string | TernSelector,
++		opts: { timeout?: number; visible?: boolean; hidden?: boolean } | undefined,
++		frame: string | null,
++	): Promise<CamoufoxElementHandle | null> {
++		const spec = this.#spec(selector);
++		const timeoutMs = resolveWaitTimeout(this.#cellMs, opts?.timeout);
++		const deadline = Date.now() + timeoutMs;
++		for (;;) {
++			let found: boolean | undefined;
++			if (opts?.hidden) {
++				const count = await this.#kit<number>("count", [spec], frame).catch(() => 0);
++				found = count === 0 || (await this.#read<boolean>(spec, "visible", undefined, frame)) !== true ? false : undefined;
++			} else if (opts?.visible) {
++				found = (await this.#read<boolean>(spec, "visible", undefined, frame).catch(() => false)) === true ? true : undefined;
++			} else {
++				found = (await this.#kit<number>("count", [spec], frame).catch(() => 0)) > 0 ? true : undefined;
++			}
++			if (found !== undefined) return found ? new CamoufoxElementHandle(this, spec, frame) : null;
++			if (Date.now() >= deadline) {
++				throw new ToolError(`tab.waitForSelector(${describe(selector)}) timed out after ${timeoutMs}ms`);
++			}
++			await untilAborted(this.#signal, () => Bun.sleep(50));
++		}
++	}
++
++	/** A handle for the first current match of `selector`, or null. */
++	async firstHandle(selector: string): Promise<CamoufoxElementHandle | null> {
++		return (await this.count(selector)) > 0 ? await this.waitForSelector(selector, { timeout: 1 }) : null;
++	}
++
++	/** One handle per current match of `selector`, in document order. */
++	async handlesFor(selector: string): Promise<CamoufoxElementHandle[]> {
++		const tokens = await this.#kit<string[]>("markAll", [this.#spec(selector)]);
++		return tokens.map(token => new CamoufoxElementHandle(this, { engine: "handle", token }, null));
++	}
++
++	/** Handle for observation id `id` (from the last `observe()`); its methods work before it is awaited. */
++	id(id: number): PendingElement<CamoufoxElementHandle> {
++		return pendingElement(this.#id(id));
++	}
++
++	async #id(id: number): Promise<CamoufoxElementHandle> {
++		const spec: TernSelector = { engine: "id", id };
++		if ((await this.#kit<number>("count", [spec])) === 0) {
++			throw new ToolError(`Element id ${id} is stale. Run tab.observe() again.`);
++		}
++		return new CamoufoxElementHandle(this, spec, null);
++	}
++
++	/** Handle for ARIA snapshot ref `eN`; its methods work before it is awaited. */
++	ref(id: string): PendingElement<CamoufoxElementHandle> {
++		return pendingElement(this.#ref(id));
++	}
++
++	async #ref(id: string): Promise<CamoufoxElementHandle> {
++		const ref = parseAriaRefSelector(id) ?? id.trim();
++		const spec: TernSelector = { engine: "ariaRef", ref };
++		if ((await this.#kit<number>("count", [spec])) === 0) {
++			throw new ToolError(
++				`Unknown ARIA ref ${JSON.stringify(ref)}: no element on the page has it now. Run tab.ariaSnapshot() for current refs.`,
++			);
++		}
++		return new CamoufoxElementHandle(this, spec, null);
++	}
++
++	/** Poll a page-world predicate until it returns a truthy value. */
++	async waitForFunction(
++		fn: string | ((...args: unknown[]) => unknown | Promise<unknown>),
++		opts: { timeout?: number; polling?: number } | undefined,
++		args: unknown[],
++	): Promise<unknown> {
++		const interval = typeof opts?.polling === "number" && opts.polling > 0 ? opts.polling : 100;
++		const timeoutMs = resolveWaitTimeout(this.#cellMs, opts?.timeout);
++		const deadline = Date.now() + timeoutMs;
++		for (;;) {
++			const value = await this.#evalUser("page.waitForFunction()", fn, args, null);
++			if (value) return value;
++			if (Date.now() >= deadline) throw new ToolError(`page.waitForFunction() timed out after ${timeoutMs}ms`);
++			await untilAborted(this.#signal, () => Bun.sleep(interval));
++		}
++	}
++
++	/** Evaluate a function (or expression/statement source) in the page world. */
++	async evaluate<R, TArgs extends unknown[]>(
++		fn: string | ((...args: TArgs) => R | Promise<R>),
++		...args: TArgs
++	): Promise<R> {
++		return (await this.#evalUser("tab.evaluate()", fn, args, null)) as R;
++	}
++
++	/** {@link evaluate} inside `frame`. */
++	async evaluateIn(fn: unknown, args: unknown[], frame: string | null): Promise<unknown> {
++		return await this.#evalUser("frame.evaluate()", fn, args, frame);
++	}
++
++	/** Evaluate `fn(element, ...args)` in the page world for the element `spec` matches. */
++	async evaluateOnElement(spec: TernSelector, fn: unknown, args: unknown[], frame: string | null): Promise<unknown> {
++		const source = typeof fn === "function" ? fn.toString() : String(fn);
++		const token = await this.#kit<string | null>("mark", [spec], frame);
++		if (!token) throw new ToolError("Element handle selector no longer resolves");
++		try {
++			return await this.#frameOf(frame).evaluate(
++				([handleToken, fnSource, fnArgs, handleAttribute]: [string, string, unknown[], string]) => {
++					const find = (root: Document | ShadowRoot): Element | null => {
++						const direct = root.querySelector(`[${handleAttribute}~="${CSS.escape(handleToken)}"]`);
++						if (direct) return direct;
++						for (const node of root.querySelectorAll("*")) {
++							if (node.shadowRoot) {
++								const found = find(node.shadowRoot);
++								if (found) return found;
++							}
++						}
++						return null;
++					};
++					const element = find(document);
++					if (!element) throw new Error("Element handle selector no longer resolves");
++					const compiled = (0, eval)(`(${fnSource})`) as (el: Element, ...a: unknown[]) => unknown;
++					return compiled(element, ...fnArgs);
++				},
++				[token, source, args, HANDLE_ATTRIBUTE] as [string, string, unknown[], string],
++			);
++		} finally {
++			await this.#kit("unmark", [token], frame).catch(() => undefined);
++		}
++	}
++
++	// ─── Inspection ───────────────────────────────────────────────────────
++
++	/** Structured observation of interactive (or all) elements; ids feed `tab.id(n)`. */
++	async observe(opts?: ObserveOptions): Promise<Observation> {
++		const observation = await this.#kit<Observation>("observe", [
++			{
++				includeAll: opts?.includeAll,
++				viewportOnly: opts?.viewportOnly,
++				compact: opts?.compact,
++				...(opts?.selector ? { root: this.#spec(opts.selector) } : {}),
++			},
++		]);
++		this.#lastTitle = observation.title ?? this.#lastTitle;
++		return filterObservation(observation, opts?.filter);
++	}
++
++	/** Playwright-format ARIA snapshot (refs resolve through `ref()`/`aria-ref=`). */
++	async ariaSnapshot(
++		selectorArg?: string | AriaSnapshotOptions,
++		optsArg?: AriaSnapshotOptions,
++	): Promise<string | AriaSnapshotDiffResult> {
++		const { selector, opts } = optionalSelectorArgs(selectorArg, optsArg);
++		return await this.ariaSnapshotIn(selector as string | undefined, opts, null);
++	}
++
++	async ariaSnapshotIn(
++		selector: string | undefined,
++		opts: AriaSnapshotOptions | undefined,
++		frame: string | null,
++	): Promise<string | AriaSnapshotDiffResult> {
++		const payload = await this.#kit<{ snapshot: string; hrefs: Record<string, string> }>(
++			"ariaSnapshot",
++			[selector ? this.#spec(selector) : null, { depth: opts?.depth, boxes: opts?.boxes }, opts?.urls === true],
++			frame,
++		);
++		const snapshot = postProcessAriaSnapshot(payload.snapshot, opts, payload.hrefs);
++		if (!opts?.diff) return snapshot;
++		const key = ariaSnapshotBaselineKey(selector, opts);
++		const url = frame ? this.#frameOf(frame).url() : this.#page.url();
++		return diffAriaSnapshot(this.#ariaBaselines, frame ? JSON.stringify([frame, key]) : key, url, snapshot);
++	}
++
++	/** axe-core audit of the main document. */
++	async a11y(options: BrowserA11yOptions = {}): Promise<BrowserA11yResult> {
++		const context = this.#requireRunContext("tab.a11y()");
++		const raw = await this.#evalExpression(`(() => { return ${buildA11yPageScript(options)}; })()`, context.signal);
++		const result = normalizeA11yResult(this.#page.url(), raw, options.includeIncomplete === true);
++		context.output.push({ type: "text", text: formatA11ySummary(result) });
++		return result;
++	}
++
++	/** Readable text/markdown of the page (PDFs through the PDF converter, as Tern). */
++	async extract(formatArg?: ReadableFormat | ExtractOptions | null, optsArg?: ExtractOptions): Promise<string> {
++		const { format, opts } = extractArgs(formatArg, optsArg);
++		const read = await this.#page
++			.evaluate(() => {
++				const type = document.contentType;
++				return type === "application/pdf" || type === "text/pdf" ? null : document.documentElement.outerHTML;
++			})
++			.catch(() => "");
++		if (typeof read === "string") {
++			const readable = await extractReadableFromHtml(read, this.#page.url(), format, opts);
++			if (!readable) {
++				throw new ToolError(`tab.extract(${JSON.stringify(format)}) found no readable content on ${this.#page.url()}`);
++			}
++			const content = format === "markdown" ? readable.markdown : readable.text;
++			if (!content) {
++				throw new ToolError(`tab.extract(${JSON.stringify(format)}) produced empty ${format} content for ${this.#page.url()}`);
++			}
++			return content;
++		}
++		const base64 = await this.#page.evaluate(async (toBase64: string) => {
++			const response = await fetch(location.href);
++			if (!response.ok) return null;
++			const encode = (0, eval)(`(${toBase64})`) as (bytes: Uint8Array) => string;
++			return encode(new Uint8Array(await response.arrayBuffer()));
++		}, PDF_BYTES_TO_BASE64);
++		if (typeof base64 !== "string" || !base64) {
++			throw new ToolError(`tab.extract(${JSON.stringify(format)}) could not read the PDF at ${this.#page.url()}`);
++		}
++		const { markdown } = await new PdfConverter().convert(Buffer.from(base64, "base64"), {});
++		if (!markdown.trim()) {
++			throw new ToolError(`tab.extract(${JSON.stringify(format)}) found no text in the PDF at ${this.#page.url()}`);
++		}
++		return markdown;
++	}
++
++	/** The document's outer HTML. */
++	async pageContent(): Promise<string> {
++		return await this.#page.content();
++	}
++
++	// ─── Screenshots, PDF ─────────────────────────────────────────────────
++
++	/** Capture raw image bytes: viewport, full page, or an element (optionally in a frame). */
++	async captureBytes(
++		opts: {
++			selector?: string | TernSelector;
++			fullPage?: boolean;
++			format: "png" | "jpeg";
++			quality?: number;
++			scale?: number;
++		},
++		frame: string | null = null,
++	): Promise<Buffer> {
++		const screenshotOpts = {
++			type: opts.format,
++			...(opts.format === "jpeg" ? { quality: opts.quality ?? 80 } : {}),
++			...(opts.scale !== undefined ? { scale: opts.scale >= 1 ? ("device" as const) : ("css" as const) } : {}),
++			timeout: this.#actionTimeout(),
++		};
++		if (opts.selector !== undefined) {
++			const spec = this.#spec(opts.selector);
++			if (locatorSelector(spec)) {
++				return await this.#locator(spec, this.#frameOf(frame)).screenshot(screenshotOpts);
++			}
++			const box = await this.box(spec, frame);
++			if (!box) throw new ToolError("Screenshot selector did not resolve to a visible element");
++			return await this.#page.screenshot({ ...screenshotOpts, clip: box });
++		}
++		return await this.#page.screenshot({ ...screenshotOpts, fullPage: opts.fullPage === true });
++	}
++
++	/** Back `page.screenshot()`-shaped captures for helpers that ask in Puppeteer options. */
++	async pageScreenshot(opts: PageScreenshotOptions): Promise<Buffer | string> {
++		validatePageScreenshotOptions(opts, this.product);
++		const dest =
++			opts.path === undefined
++				? undefined
++				: resolveToCwd(opts.path, this.#requireRunContext("page.screenshot()").session.cwd);
++		const format = pageScreenshotType(dest, opts.type);
++		if (format === "webp") {
++			throw new ToolError(`page.screenshot() type "webp" is not supported on the ${this.product} backend`);
++		}
++		if (opts.quality !== undefined && format === "png") {
++			throw new ToolError('page.screenshot() quality is only valid with type: "jpeg"');
++		}
++		const capture = { fullPage: opts.fullPage, format, quality: opts.quality };
++		screenshotQuality(capture);
++		const bytes = await this.captureBytes(capture);
++		if (dest !== undefined) await Bun.write(dest, bytes, { createPath: false });
++		return opts.encoding === "base64" ? bytes.toString("base64") : bytes;
++	}
++
++	/** Screenshot with selector/fullPage/annotate/format/quality and change detection. */
++	async screenshot(opts: ScreenshotOptions = {}): Promise<string | ScreenshotChangeResult> {
++		return await this.screenshotIn(opts, null);
++	}
++
++	async screenshotIn(opts: ScreenshotOptions, frame: string | null): Promise<string | ScreenshotChangeResult> {
++		const context = this.#requireRunContext("tab.screenshot()");
++		validateScreenshotOptions(opts);
++		screenshotQuality(opts);
++		const threshold = screenshotThreshold(opts.threshold);
++		const changeDetection = opts.ifChanged === true || opts.threshold !== undefined;
++		if (opts.format === "webp") {
++			throw new ToolError('tab.screenshot() format "webp" is Chromium-only; use "png" or "jpeg" here');
++		}
++		const format = opts.format ?? "png";
++		const mime = format === "jpeg" ? "image/jpeg" : "image/png";
++		let annotation: TernAnnotation | undefined;
++		const legend: ScreenshotAnnotationTarget[] = [];
++		if (opts.annotate) {
++			const observation = await this.observe();
++			annotation = await this.#kit<TernAnnotation>("annotate", [observation.elements.map(element => element.id)]);
++			for (const box of annotation.boxes) {
++				const element = observation.elements.find(candidate => candidate.id === box.id);
++				legend.push({ ...box, role: element?.role ?? "generic", name: element?.name });
++			}
++		}
++		let comparison: Buffer | undefined;
++		let buffer: Buffer;
++		const scale = this.#viewport.deviceScaleFactor ?? 1;
++		try {
++			const capture = { selector: opts.selector, fullPage: opts.fullPage, scale };
++			if (changeDetection && format !== "png") {
++				comparison = await this.captureBytes({ ...capture, format: "png" }, frame);
++			}
++			buffer = await this.captureBytes({ ...capture, format, quality: opts.quality }, frame);
++		} finally {
++			if (annotation) await this.#kit("removeOverlay", [annotation.token]).catch(() => undefined);
++		}
++		let change: ScreenshotChangeResult | undefined;
++		if (changeDetection) {
++			change = await this.#screenshotHistory.record(screenshotScope(opts), comparison ?? buffer, threshold);
++			if (!change.changed) return change;
++		}
++		const dest = await emitScreenshot(
++			{
++				bytes: buffer,
++				mimeType: mime,
++				area: screenshotArea(opts),
++				scale,
++				keepCapture: opts.format !== undefined,
++				path: opts.path === undefined ? undefined : resolveToCwd(opts.path, context.session.cwd),
++				silent: opts.silent,
++				notes: opts.annotate ? [formatScreenshotLegend(legend)] : undefined,
++			},
++			{
++				session: context.session,
++				output: context.output,
++				screenshots: context.screenshots,
++				pointer: this.#pointerSpace,
++			},
++			this.#signal,
++		);
++		return change ? { ...change, path: dest } : dest;
++	}
++
++	/** Compare the viewport with a PNG baseline and show the highlighted diff. */
++	async diffScreenshot(baselinePath: string, opts: DiffScreenshotOptions = {}): Promise<DiffScreenshotResult> {
++		const context = this.#requireRunContext("tab.diffScreenshot()");
++		return await emitScreenshotDiff(baselinePath, opts, context, () => this.captureBytes({ format: "png" }));
++	}
++
++	/** Print the page to PDF: Playwright's Firefox has no print-to-PDF, so this is an honest error. */
++	async pdf(_opts: PdfOptions = {}): Promise<string> {
++		throw this.#unsupported(
++			"pdf",
++			"Playwright's Firefox driver has no print-to-PDF; read the page with tab.extract() or screenshot it, " +
++				"or render a PDF file through the read tool",
++		);
++	}
++
++	// ─── Frames and dialogs ───────────────────────────────────────────────
++
++	/** Main and child frames; child ids are index paths (`0`, `1.0`). */
++	async frames(): Promise<BrowserFrameInfo[]> {
++		const infos: BrowserFrameInfo[] = [
++			{ id: "main", name: "", url: this.#page.url(), parentId: null },
++		];
++		const walk = (frame: Frame): void => {
++			for (const child of frame.childFrames()) {
++				const id = this.#framePath(child) ?? "";
++				const parent = child.parentFrame();
++				const info: BrowserFrameInfo = {
++					id,
++					name: child.name(),
++					url: child.url(),
++					parentId: parent ? (this.#framePath(parent) ?? "main") : "main",
++				};
++				infos.push(info);
++				walk(child);
++			}
++		};
++		walk(this.#page.mainFrame());
++		return infos;
++	}
++
++	/** A child frame by `<iframe>` selector, frame name, frame id/path, or URL (exact, else {@link pickFrame}). */
++	async frame(selectorOrNameOrUrl: string): Promise<CamoufoxFrame> {
++		let spec: TernSelector | undefined;
++		try {
++			spec = parseTernSelector(selectorOrNameOrUrl);
++		} catch {
++			spec = undefined;
++		}
++		if (spec) {
++			const found = await this.#kit<string | null>("frameOf", [spec]).catch(() => null);
++			if (found) return new CamoufoxFrame(this, found);
++		}
++		const children = (await this.frames()).filter(info => info.id !== "main");
++		const exact = children.find(
++			info => info.id === selectorOrNameOrUrl || info.name === selectorOrNameOrUrl || info.url === selectorOrNameOrUrl,
++		);
++		if (exact) return new CamoufoxFrame(this, exact.id);
++		return new CamoufoxFrame(this, pickFrame(children, selectorOrNameOrUrl).id);
++	}
++
++	/** The confirm/prompt held for a decision. */
++	async dialog(): Promise<DialogState> {
++		const pending = this.#pendingDialog;
++		if (!pending) return { open: false };
++		return {
++			open: true,
++			type: pending.type(),
++			message: pending.message(),
++			...(pending.type() === "prompt" ? { defaultValue: pending.defaultValue() } : {}),
++		};
++	}
++
++	/** Accept or dismiss the held dialog. */
++	async handleDialog(opts: { accept: boolean; text?: string }): Promise<void> {
++		const pending = this.#pendingDialog;
++		if (!pending) throw new ToolError("tab.handleDialog() found no pending confirm or prompt");
++		this.#pendingDialog = undefined;
++		if (opts.accept) await pending.accept(opts.text);
++		else await pending.dismiss();
++	}
++
++	/** Change the automatic dialog policy (null: alerts accepted, confirms/prompts held). */
++	async setDialogs(policy: DialogPolicy | null): Promise<void> {
++		assertDialogPolicy(policy);
++		this.#dialogPolicy = policy ?? undefined;
++		if (policy && this.#pendingDialog) await this.handleDialog({ accept: policy === "accept" });
++	}
++
++	/** In-page dialogs (modals, ARIA dialogs, open `<dialog>`s) shown now. */
++	async pageDialogs(): Promise<PageDialog[]> {
++		return (await this.#evalExpression(PAGE_DIALOGS_EXPRESSION, this.#signal)) as PageDialog[];
++	}
++
++	/** In-page dialog notifications are not watched on this backend; poll `pageDialogs()`. */
++	onDialog(_listener: (dialog: PageDialog) => unknown): () => void {
++		throw this.#unsupported("onDialog", "it does not watch the page for dialogs; poll tab.pageDialogs() instead");
++	}
++
++	// ─── Emulation and clipboard ──────────────────────────────────────────
++
++	/**
++	 * Merge emulation overrides. Context-fixed values (user agent, locale,
++	 * timezone, device, scale, mobile/touch) apply only when they match what
++	 * the tab opened with; changing them throws naming the reopen, because
++	 * Playwright fixes them per context and a silent ignore would lie.
++	 */
++	async emulate(input: unknown = {}): Promise<BrowserEmulateOptions> {
++		const options = validateEmulateOptions(input);
++		if (options.cpuThrottling !== undefined && options.cpuThrottling !== null && options.cpuThrottling !== 1) {
++			throw this.#unsupported("emulate", "CPU throttling needs the Chromium DevTools protocol");
++		}
++		if (options.network !== undefined && options.network !== null) {
++			throw this.#unsupported(
++				"emulate",
++				"network throttling needs the Chromium DevTools protocol (use offline: true for offline)",
++			);
++		}
++		if (options.device !== undefined) {
++			const devices = await this.devices();
++			if (!devices.includes(options.device)) {
++				throw new ToolError(`Unknown Playwright device ${JSON.stringify(options.device)}. Use tab.devices().`);
++			}
++			throw this.#unsupported(
++				"emulate",
++				`device ${JSON.stringify(options.device)} fixes viewport, user agent and touch at context creation; ` +
++					"reopen the tab with that viewport/user_agent instead",
++			);
++		}
++		if (options.userAgent !== undefined && options.userAgent !== null && options.userAgent !== this.#emulation.userAgent) {
++			throw this.#unsupported(
++				"emulate",
++				"userAgent is fixed when the tab's context is created; reopen the tab with user_agent",
++			);
++		}
++		if (options.timezone !== undefined && options.timezone !== null) {
++			throw this.#unsupported(
++				"emulate",
++				"timezoneId is fixed when the tab's context is created; reopen the tab to change it",
++			);
++		}
++		if (options.locale !== undefined && options.locale !== null && options.locale !== this.#emulation.locale) {
++			throw this.#unsupported(
++				"emulate",
++				"locale is fixed when the tab's context is created; reopen the tab to change it",
++			);
++		}
++		if (options.viewport?.isMobile || options.viewport?.hasTouch) {
++			throw this.#unsupported(
++				"emulate",
++				"mobile/touch viewport traits are fixed when the tab's context is created; reopen the tab with that viewport",
++			);
++		}
++		if (options.viewport) {
++			await this.setViewport({
++				width: options.viewport.width,
++				height: options.viewport.height,
++				deviceScaleFactor: options.viewport.scale,
++			});
++			this.#emulation.viewport = { ...options.viewport };
++		}
++		if (options.geolocation !== undefined) {
++			if (options.geolocation) {
++				await this.#context.grantPermissions(["geolocation"]).catch(() => undefined);
++				await this.#context.setGeolocation(options.geolocation);
++			} else {
++				await this.#context.setGeolocation(null);
++			}
++			this.#emulation.geolocation = options.geolocation ? { ...options.geolocation } : null;
++		}
++		if (options.offline !== undefined) {
++			await this.#context.setOffline(options.offline);
++			this.#emulation.offline = options.offline;
++		}
++		if (options.headers !== undefined) {
++			await this.#context.setExtraHTTPHeaders(options.headers ?? {});
++			this.#emulation.headers = options.headers ? { ...options.headers } : null;
++		}
++		if (options.credentials !== undefined) {
++			await this.#context.setHTTPCredentials(options.credentials ?? null);
++			this.#emulation.credentials = options.credentials ? { ...options.credentials } : null;
++		}
++		if (
++			options.colorScheme !== undefined ||
++			options.reducedMotion !== undefined ||
++			options.media !== undefined
++		) {
++			await this.#page.emulateMedia({
++				...(options.colorScheme !== undefined
++					? { colorScheme: options.colorScheme === "no-preference" ? null : options.colorScheme }
++					: {}),
++				...(options.reducedMotion !== undefined
++					? { reducedMotion: options.reducedMotion ? ("reduce" as const) : ("no-preference" as const) }
++					: {}),
++				...(options.media !== undefined ? { media: options.media } : {}),
++			});
++			if (options.colorScheme !== undefined) this.#emulation.colorScheme = options.colorScheme;
++			if (options.reducedMotion !== undefined) this.#emulation.reducedMotion = options.reducedMotion;
++			if (options.media !== undefined) this.#emulation.media = options.media;
++		}
++		for (const key of ["timezone", "locale", "cpuThrottling", "network", "userAgent"] as const) {
++			if (options[key] !== undefined) Object.assign(this.#emulation, { [key]: options[key] });
++		}
++		return structuredClone(this.#emulation);
++	}
++
++	/** Playwright known-device names. */
++	async devices(): Promise<string[]> {
++		const { devices } = await loadPlaywrightCore();
++		return Object.keys(devices).sort();
++	}
++
++	async #clipboardPage<T>(label: string, run: () => Promise<T>): Promise<T> {
++		await this.#context
++			.grantPermissions(["clipboard-read", "clipboard-write"])
++			.catch(() => undefined);
++		try {
++			return await run();
++		} catch (error) {
++			const message = error instanceof Error ? error.message : String(error);
++			throw new ToolError(`${label} failed in Camoufox: ${message.split("\n")[0]}`);
++		}
++	}
++
++	/** Read the page clipboard; falls back to the in-tab shim a refused write left. */
++	async clipboardRead(): Promise<ClipboardReadResult> {
++		try {
++			const text = await this.#clipboardPage("tab.clipboardRead()", () =>
++				this.#page.evaluate(() => navigator.clipboard.readText()),
++			);
++			return { text, source: "page" };
++		} catch (error) {
++			if (this.#clipboardShim !== undefined) return { text: this.#clipboardShim, source: "shim" };
++			throw error;
++		}
++	}
++
++	/** Write the page clipboard; a refused write is kept in the shim and reported as such. */
++	async clipboardWrite(text: string): Promise<ClipboardActionResult> {
++		try {
++			await this.#clipboardPage("tab.clipboardWrite()", () =>
++				this.#page.evaluate(value => navigator.clipboard.writeText(value), String(text)),
++			);
++			this.#clipboardShim = undefined;
++			return { source: "page" };
++		} catch {
++			this.#clipboardShim = String(text);
++			return { source: "shim" };
++		}
++	}
++
++	/** Copy the page selection to the clipboard. */
++	async clipboardCopy(): Promise<ClipboardActionResult> {
++		const selection = await this.#page.evaluate(() => window.getSelection()?.toString() ?? "");
++		return await this.clipboardWrite(selection);
++	}
++
++	/** Paste the clipboard into the focused control. */
++	async clipboardPaste(): Promise<ClipboardActionResult> {
++		const { text, source } = await this.clipboardRead();
++		await this.#page.keyboard.type(text);
++		return { source };
++	}
++
++	// ─── Cookies and storage ──────────────────────────────────────────────
++
++	async #allCookies(): Promise<BrowserCookie[]> {
++		const cookies = await this.#context.cookies();
++		return cookies.map(cookie => ({
++			name: cookie.name,
++			value: cookie.value,
++			domain: cookie.domain,
++			path: cookie.path,
++			expires: cookie.expires,
++			httpOnly: cookie.httpOnly,
++			secure: cookie.secure,
++			sameSite: cookie.sameSite === "Strict" || cookie.sameSite === "None" ? cookie.sameSite : "Lax",
++		}));
++	}
++
++	/** Cookies visible to the current page (or `urls`). */
++	async cookies(options: CookieQueryOptions = {}): Promise<BrowserCookie[]> {
++		if (!Array.isArray(options.urls) && options.urls !== undefined) {
++			throw new ToolError("tab.cookies() expects urls to be an array");
++		}
++		const urls = options.urls?.length ? options.urls : [this.#page.url()];
++		for (const raw of urls) {
++			try {
++				new URL(raw);
++			} catch {
++				throw new ToolError(`tab.cookies() received an invalid URL ${JSON.stringify(raw)}`);
++			}
++		}
++		const cookies = await this.#context.cookies(urls.filter(url => /^https?:/i.test(url)));
++		return cookies.map(cookie => ({
++			name: cookie.name,
++			value: cookie.value,
++			domain: cookie.domain,
++			path: cookie.path,
++			expires: cookie.expires,
++			httpOnly: cookie.httpOnly,
++			secure: cookie.secure,
++			sameSite: cookie.sameSite === "Strict" || cookie.sameSite === "None" ? cookie.sameSite : "Lax",
++		}));
++	}
++
++	/** Store cookies (objects, Cookie headers, cURL dumps, JSON arrays). */
++	async setCookies(...args: unknown[]): Promise<void> {
++		const cookies = normalizeCookieArguments(args).map(cookie => {
++			const base = cookie.url ?? (cookie.domain ? undefined : this.#page.url());
++			let domain = cookie.domain;
++			let cookiePath = cookie.path;
++			let secure = cookie.secure;
++			if (base && !domain) {
++				let parsed: URL;
++				try {
++					parsed = new URL(base);
++				} catch {
++					throw new ToolError(`tab.setCookies() needs a domain or url for cookie ${JSON.stringify(cookie.name)}`);
++				}
++				domain = parsed.hostname;
++				cookiePath ??= "/";
++				secure ??= parsed.protocol === "https:";
++			}
++			if (!domain && !cookie.url) {
++				throw new ToolError(`tab.setCookies() needs a domain or url for cookie ${JSON.stringify(cookie.name)}`);
++			}
++			return {
++				name: cookie.name,
++				value: cookie.value,
++				...(cookie.url && !domain ? { url: cookie.url } : { domain: domain!, path: cookiePath ?? "/" }),
++				...(cookie.expires !== undefined && cookie.expires >= 0 ? { expires: cookie.expires } : {}),
++				httpOnly: cookie.httpOnly ?? false,
++				secure: secure ?? false,
++				sameSite: cookie.sameSite ?? "Lax",
++			};
++		});
++		await this.#context.addCookies(cookies);
++	}
++
++	/** Delete the current page's cookies (or only `names`). */
++	async clearCookies(options: ClearCookiesOptions = {}): Promise<void> {
++		if (!Array.isArray(options.names) && options.names !== undefined) {
++			throw new ToolError("tab.clearCookies() expects names to be an array");
++		}
++		if (!options.names?.length) {
++			// Playwright clears the whole context; scope to this page's cookies by re-adding the rest.
++			const pageCookies = new Set((await this.cookies()).map(cookie => `${cookie.domain}\0${cookie.path}\0${cookie.name}`));
++			const rest = (await this.#allCookies()).filter(
++				cookie => !pageCookies.has(`${cookie.domain}\0${cookie.path}\0${cookie.name}`),
++			);
++			await this.#context.clearCookies();
++			if (rest.length) await this.setCookies(...rest);
++			return;
++		}
++		for (const name of options.names) await this.#context.clearCookies({ name });
++	}
++
++	/** One Web Storage area of the current origin, or one key. */
++	async storage(kind: StorageKind, options: { key?: string } = {}): Promise<Record<string, string> | string | null> {
++		assertStorageKind(kind);
++		if (options.key !== undefined && typeof options.key !== "string") {
++			throw new ToolError("tab.storage() expects key to be a string");
++		}
++		const value = await this.#evalUser("tab.storage()", readStorageInPage, [kind, options.key], null);
++		return typeof value === "string" || isRecord(value) ? (value as Record<string, string> | string) : null;
++	}
++
++	/** Set one key or several. */
++	async setStorage(kind: StorageKind, keyOrEntries: string | Record<string, unknown>, value?: unknown): Promise<void> {
++		assertStorageKind(kind);
++		const entries: Array<[string, string]> =
++			typeof keyOrEntries === "string" ? [[keyOrEntries, storageValue(value)]] : storageEntries(keyOrEntries);
++		await this.#evalUser("tab.setStorage()", writeStorageInPage, [kind, entries], null);
++	}
++
++	/** Clear one Web Storage area. */
++	async clearStorage(kind: StorageKind): Promise<void> {
++		assertStorageKind(kind);
++		await this.#evalUser("tab.clearStorage()", clearStorageInPage, [kind], null);
++	}
++
++	/**
++	 * Save cookies and Web Storage to a Playwright-compatible state file:
++	 * Playwright's own `storageState` (every origin it knows) merged with the
++	 * current origin's sessionStorage, which Playwright does not persist.
++	 */
++	async saveState(requestedPath?: string): Promise<string> {
++		const context = this.#requireRunContext("tab.saveState()");
++		const destination = storageStatePath(this.#name, requestedPath, context.session.cwd);
++		const [state, origin] = await Promise.all([
++			this.#context.storageState(),
++			this.#evalUser("tab.saveState()", readOriginStorageInPage, [], null).catch(() => null),
++		]);
++		const origins = state.origins.map(entry => ({
++			origin: entry.origin,
++			localStorage: entry.localStorage,
++			...(isRecord(origin) && origin.origin === entry.origin && Array.isArray(origin.sessionStorage)
++				? { sessionStorage: origin.sessionStorage as StorageStateOrigin["sessionStorage"] }
++				: {}),
++		}));
++		if (isRecord(origin) && typeof origin.origin === "string" && !origins.some(entry => entry.origin === origin.origin)) {
++			origins.push(origin as unknown as (typeof origins)[number]);
++		}
++		const cookies = state.cookies.map(cookie => ({
++			name: cookie.name,
++			value: cookie.value,
++			domain: cookie.domain,
++			path: cookie.path,
++			expires: cookie.expires,
++			httpOnly: cookie.httpOnly,
++			secure: cookie.secure,
++			sameSite: cookie.sameSite === "Strict" || cookie.sameSite === "None" ? cookie.sameSite : "Lax",
++		}));
++		await Bun.write(destination, `${JSON.stringify({ cookies, origins }, null, 2)}\n`);
++		return destination;
++	}
++
++	/**
++	 * Restore cookies and Web Storage from a saved state file. Cookies and
++	 * localStorage go through Playwright's `setStorageState`; sessionStorage
++	 * (an omp extension) is restored for the current origin only, other
++	 * origins with sessionStorage are reported skipped.
++	 */
++	async loadState(requestedPath: string): Promise<LoadStateResult> {
++		const context = this.#requireRunContext("tab.loadState()");
++		const state = await readStorageStateFile(requestedPath, context.session.cwd, context.signal);
++		await this.#context.setStorageState({
++			cookies: state.cookies.map(cookie => ({
++				name: cookie.name,
++				value: cookie.value,
++				domain: cookie.domain,
++				path: cookie.path,
++				expires: cookie.expires,
++				httpOnly: cookie.httpOnly,
++				secure: cookie.secure,
++				sameSite: cookie.sameSite,
++			})),
++			origins: state.origins.map(origin => ({ origin: origin.origin, localStorage: origin.localStorage })),
++		});
++		let currentOrigin = "null";
++		try {
++			currentOrigin = new URL(this.#page.url()).origin;
++		} catch {}
++		const loadedOrigins: string[] = [];
++		const skippedOrigins: string[] = [];
++		for (const origin of state.origins) {
++			if (origin.origin === currentOrigin) {
++				await this.#evalUser("tab.loadState()", restoreOriginStorageInPage, [origin], null);
++				loadedOrigins.push(origin.origin);
++			} else if ((origin.sessionStorage?.length ?? 0) > 0) {
++				skippedOrigins.push(origin.origin);
++			} else {
++				loadedOrigins.push(origin.origin);
++			}
++		}
++		return { loadedOrigins, skippedOrigins };
++	}
++
++	// ─── Init scripts and downloads ───────────────────────────────────────
++
++	/** Run `source` in every future document (all frames). Removal needs Playwright's disposable. */
++	async addInitScript(source: string): Promise<{ id: string }> {
++		if (typeof source !== "string") throw new ToolError("tab.addInitScript(source) requires a string");
++		const id = `camoufox-init-${this.#nextInitScript++}`;
++		const script: InitScript = { id, source };
++		const disposable = (await this.#context.addInitScript(source)) as unknown as
++			| { dispose?: () => Promise<void> }
++			| undefined;
++		if (disposable && typeof disposable.dispose === "function") script.dispose = () => disposable.dispose!();
++		this.#initScripts.push(script);
++		return { id };
++	}
++
++	/** Stop running a registered script in future documents. */
++	async removeInitScript(id: string): Promise<void> {
++		if (typeof id !== "string" || id.length === 0) {
++			throw new ToolError("tab.removeInitScript(id) requires a non-empty script id");
++		}
++		const index = this.#initScripts.findIndex(script => script.id === id);
++		if (index < 0) throw new ToolError(`Unknown init script ${JSON.stringify(id)}`);
++		const [script] = this.#initScripts.splice(index, 1);
++		if (!script!.dispose) {
++			throw this.#unsupported(
++				"removeInitScript",
++				"this Playwright build returned no disposable for the init script, so it runs until the tab closes",
++			);
++		}
++		await script!.dispose();
++	}
++
++	/** Registered init scripts. */
++	async initScripts(): Promise<Array<{ id: string; source: string }>> {
++		return this.#initScripts.map(script => ({ id: script.id, source: script.source }));
++	}
++
++	/** Register an internal document-start source (React hook, vitals, cursor) without a user-visible id. */
++	async #addInternalInitSource(source: string): Promise<void> {
++		await this.#context.addInitScript(source);
++	}
++
++	async #enableDownloads(dir?: string): Promise<void> {
++		const resolved = path.resolve(dir ?? path.join(os.tmpdir(), `omp-downloads-camoufox-${this.#name}`));
++		await fs.promises.mkdir(resolved, { recursive: true });
++		this.#downloadDir = resolved;
++	}
++
++	async #onDownload(download: Download): Promise<void> {
++		const suggested = download.suggestedFilename();
++		const dir = this.#downloadDir ?? path.join(os.tmpdir(), `omp-downloads-camoufox-${this.#name}`);
++		await fs.promises.mkdir(dir, { recursive: true }).catch(() => undefined);
++		let filename = suggested;
++		let dest = path.join(dir, filename);
++		for (let suffix = 1; fs.existsSync(dest); suffix++) {
++			const ext = path.extname(suggested);
++			filename = `${suggested.slice(0, suggested.length - ext.length)} (${suffix})${ext}`;
++			dest = path.join(dir, filename);
++		}
++		let record: BrowserDownload;
++		try {
++			await download.saveAs(dest);
++			const failure = await download.failure();
++			const bytes = failure ? 0 : await fs.promises.stat(dest).then(stat => stat.size, () => 0);
++			record = {
++				path: failure ? "" : dest,
++				suggestedFilename: suggested,
++				filename,
++				url: download.url(),
++				finalUrl: download.url(),
++				mimeType: "",
++				bytes,
++				state: failure ? "interrupted" : "complete",
++				...(failure ? { error: failure } : {}),
++			};
++		} catch (error) {
++			record = {
++				path: "",
++				suggestedFilename: suggested,
++				filename,
++				url: download.url(),
++				finalUrl: download.url(),
++				mimeType: "",
++				bytes: 0,
++				state: "interrupted",
++				error: error instanceof Error ? error.message : String(error),
++			};
++		}
++		this.#completedDownloads.push(record);
++		const waiter = this.#downloadWaiters.values().next().value as ((d: BrowserDownload) => void) | undefined;
++		if (waiter) {
++			this.#downloadWaiters.delete(waiter);
++			waiter(record);
++		} else {
++			this.#unclaimedDownloads.push(record);
++		}
++	}
++
++	/** Wait for the next completed download. */
++	async waitForDownload(opts?: { timeout?: number; dir?: string; filename?: string }): Promise<BrowserDownload> {
++		if (opts?.dir !== undefined) await this.#enableDownloads(resolveToCwd(opts.dir, this.#requireRunContext("tab.waitForDownload()").session.cwd));
++		else if (!this.#downloadDir) await this.#enableDownloads();
++		const ready = this.#unclaimedDownloads.shift();
++		const download =
++			ready ??
++			(await untilAborted(
++				this.#signal,
++				() =>
++					new Promise<BrowserDownload>((resolve, reject) => {
++						const timeoutMs = resolveWaitTimeout(this.#cellMs, opts?.timeout ?? this.#actionTimeout());
++						const timer = setTimeout(() => {
++							this.#downloadWaiters.delete(waiter);
++							reject(new ToolError(`tab.waitForDownload() timed out after ${timeoutMs}ms`));
++						}, timeoutMs);
++						const waiter = (record: BrowserDownload): void => {
++							clearTimeout(timer);
++							resolve(record);
++						};
++						this.#downloadWaiters.add(waiter);
++					}),
++			));
++		if (opts?.filename !== undefined && download.path) {
++			if (opts.filename.includes("/") || opts.filename.includes("\\")) {
++				throw new ToolError("tab.waitForDownload() filename must be a plain file name");
++			}
++			const dest = path.join(path.dirname(download.path), opts.filename);
++			await fs.promises.rename(download.path, dest);
++			download.path = dest;
++			download.filename = opts.filename;
++		}
++		return { ...download };
++	}
++
++	/** Completed downloads of this tab. */
++	async downloads(): Promise<BrowserDownload[]> {
++		if (!this.#downloadDir) await this.#enableDownloads();
++		return this.#completedDownloads.map(download => ({ ...download }));
++	}
++
++	/** Download `url` with the page's session (cookies included) and save it. */
++	async fetchFile(
++		url: string,
++		opts?: { timeout?: number; dir?: string; filename?: string },
++	): Promise<BrowserDownload> {
++		const context = this.#requireRunContext("tab.fetchFile()");
++		const directory = opts?.dir
++			? resolveToCwd(opts.dir, context.session.cwd)
++			: (this.#downloadDir ?? path.join(os.tmpdir(), `omp-downloads-camoufox-${this.#name}`));
++		await fs.promises.mkdir(directory, { recursive: true });
++		const response = await untilAborted(context.signal, () =>
++			this.#context.request.get(url, { timeout: opts?.timeout ?? this.#actionTimeout() }),
++		);
++		if (!response.ok()) {
++			throw new ToolError(`tab.fetchFile(): ${response.url() || url} answered ${response.status()} ${response.statusText()}`.trim());
++		}
++		const headers = response.headers();
++		const suggestedFilename = responseFilename(headers["content-disposition"], response.url() || url);
++		const filename = opts?.filename ?? suggestedFilename;
++		if (filename.includes("/") || filename.includes("\\")) {
++			throw new ToolError("tab.fetchFile() filename must be a plain file name");
++		}
++		const body = await response.body();
++		const dest = path.join(directory, filename);
++		await Bun.write(dest, body);
++		const record: BrowserDownload = {
++			path: dest,
++			suggestedFilename,
++			filename,
++			url,
++			finalUrl: response.url(),
++			mimeType: headers["content-type"] ?? "",
++			bytes: body.length,
++			state: "complete",
++		};
++		this.#completedDownloads.push(record);
++		return { ...record };
++	}
++
++	// ─── Console, network ─────────────────────────────────────────────────
++
++	#capture(
++		kind: "console" | "errors",
++		options: BrowserConsoleOptions | BrowserErrorOptions,
++	): BrowserCaptureResult<BrowserConsoleEntry | BrowserErrorEntry> {
++		const since = Number.isFinite(options.since) ? Math.floor(options.since ?? 0) : 0;
++		const limit = Number.isFinite(options.limit) ? Math.max(0, Math.floor(options.limit ?? 500)) : 500;
++		const level = "level" in options ? options.level : undefined;
++		const entries = this.#console
++			.filter(entry => entry.seq > since)
++			.filter(entry =>
++				kind === "console"
++					? entry.type === "console" && (!level || entry.level === level)
++					: entry.type !== "console",
++			)
++			.slice(0, limit)
++			.map(entry => ({ ...entry }));
++		const result = {
++			entries,
++			nextSeq: entries.length ? entries[entries.length - 1]!.seq : this.#consoleSeq - 1,
++			dropped: this.#consoleDropped,
++		};
++		if (options.clear) {
++			this.#console.length = 0;
++			this.#consoleDropped = 0;
++		}
++		return result;
++	}
++
++	/** Captured console messages (from tab open; Playwright reports them natively). */
++	async console(options: BrowserConsoleOptions = {}): Promise<BrowserCaptureResult<BrowserConsoleEntry>> {
++		return consoleCaptureResult(this.#capture("console", options));
++	}
++
++	/** Captured uncaught errors and failed requests. */
++	async errors(options: BrowserErrorOptions = {}): Promise<BrowserCaptureResult<BrowserErrorEntry>> {
++		return errorCaptureResult(this.#capture("errors", options));
++	}
++
++	/** Clear the console/error buffer. */
++	async clearConsole(): Promise<void> {
++		this.#console.length = 0;
++		this.#consoleDropped = 0;
++	}
++
++	#recordFor(request: PwRequest): StoredRequest | undefined {
++		return this.#requestRecords.get(request);
++	}
++
++	#onRequest(request: PwRequest): void {
++		const record: StoredRequest = {
++			id: String(++this.#requestSeq),
++			seq: this.#requestSeq,
++			ts: Date.now(),
++			method: request.method(),
++			url: request.url(),
++			resourceType: request.resourceType(),
++			requestHeaders: redactCredentialHeaders(request.headers()),
++			sizes: { requestBody: request.postDataBuffer()?.length ?? 0 },
++		};
++		this.#requestRecords.set(request, record);
++		this.#requests.push(record);
++		if (this.#requests.length > REQUEST_LOG_LIMIT) {
++			this.#requests.splice(0, this.#requests.length - REQUEST_LOG_LIMIT);
++		}
++	}
++
++	#onResponse(response: PwResponse): void {
++		const record = this.#recordFor(response.request());
++		if (!record) return;
++		record.response = response;
++		record.status = response.status();
++		record.statusText = response.statusText();
++		record.ok = response.ok();
++		record.responseHeaders = redactCredentialHeaders(response.headers());
++		record.durationMs = Date.now() - record.ts;
++		const length = Number(response.headers()["content-length"]);
++		if (Number.isFinite(length) && length >= 0) record.sizes.responseBody = length;
++	}
++
++	/** Load a captured response body on demand, capped like every backend. */
++	async loadResponseBody(record: StoredRequest): Promise<NetworkResponseBody | undefined> {
++		record.bodyPromise ??= (async () => {
++			if (!record.response) return undefined;
++			try {
++				const body = await record.response.body();
++				const contentType = record.response.headers()["content-type"] ?? "application/octet-stream";
++				const isText = isTextualContentType(contentType);
++				const truncated = body.length > RESPONSE_BODY_LIMIT_BYTES;
++				const slice = truncated ? body.subarray(0, RESPONSE_BODY_LIMIT_BYTES) : body;
++				return {
++					value: isText ? slice.toString("utf8") : { base64: slice.toString("base64") },
++					contentType,
++					truncated,
++					bytes: body.length,
++					isText,
++				};
++			} catch {
++				return undefined;
++			}
++		})();
++		return await record.bodyPromise;
++	}
++
++	async #setAllowedDomains(domains: readonly string[]): Promise<void> {
++		this.#allowedDomains = normalizeAllowedDomains(domains);
++		if (this.#allowlistHandler) {
++			await this.#context.unroute("**/*", this.#allowlistHandler).catch(() => undefined);
++			this.#allowlistHandler = undefined;
++		}
++		if (this.#allowedDomains.length === 0) return;
++		const allowed = this.#allowedDomains;
++		this.#allowlistHandler = async route => {
++			let hostname = "";
++			let local = false;
++			try {
++				const parsed = new URL(route.request().url());
++				local = !["http:", "https:", "ws:", "wss:"].includes(parsed.protocol);
++				hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
++			} catch {
++				local = false;
++			}
++			const ok =
++				local ||
++				allowed.some(pattern =>
++					pattern.startsWith("*.") ? hostname === pattern.slice(2) || hostname.endsWith(pattern.slice(1)) : hostname === pattern,
++				);
++			if (ok) await route.fallback();
++			else await route.abort("blockedbyclient");
++		};
++		await this.#context.route("**/*", this.#allowlistHandler);
++	}
++
++	/** Register a persistent route (declarative abort/fulfill, as every backend). */
++	async route(pattern: NetworkPattern, options: NetworkRouteOptions = {}): Promise<void> {
++		validatePattern(pattern, "tab.route");
++		const normalized = normalizeRouteOptions(options);
++		const matches = urlMatcher(pattern);
++		const resourceTypes = normalized.resourceType
++			? Array.isArray(normalized.resourceType)
++				? normalized.resourceType
++				: [normalized.resourceType]
++			: undefined;
++		const handler = async (route: PwRoute): Promise<void> => {
++			const request = route.request();
++			if (!matches(request.url()) || (resourceTypes && !resourceTypes.includes(request.resourceType()))) {
++				await route.fallback();
++				return;
++			}
++			if (normalized.delay) await Bun.sleep(normalized.delay);
++			if (normalized.abort) {
++				await route.abort("blockedbyclient");
++				return;
++			}
++			if (routeFulfills(normalized)) {
++				const fulfilled = routeResponse(normalized);
++				await route.fulfill({
++					status: fulfilled.status,
++					headers: fulfilled.headers,
++					contentType: fulfilled.contentType,
++					body: fulfilled.body,
++				});
++				return;
++			}
++			await route.fallback();
++		};
++		this.#routes.push({ pattern, options: normalized, handler });
++		await this.#context.route("**/*", handler);
++	}
++
++	/** Remove matching routes, or all. */
++	async unroute(pattern?: NetworkPattern): Promise<void> {
++		const kept: StoredRoute[] = [];
++		for (const route of this.#routes) {
++			if (pattern === undefined || samePattern(route.pattern, pattern)) {
++				await this.#context.unroute("**/*", route.handler).catch(() => undefined);
++			} else {
++				kept.push(route);
++			}
++		}
++		this.#routes.length = 0;
++		this.#routes.push(...kept);
++	}
++
++	/** Registered routes. */
++	async routes(): Promise<NetworkRouteDescription[]> {
++		return this.#routes.map(route => describeRoute(route));
++	}
++
++	/** Query the request log. */
++	async requests(options: NetworkRequestsOptions = {}): Promise<NetworkRequestRecord[]> {
++		const records = this.#requests.filter(record => matchesRequest(record, options));
++		const limited = options.limit !== undefined && options.limit >= 0 ? records.slice(-options.limit) : records;
++		const result = limited.map(record => toPublicRecord(record));
++		if (options.clear) this.#requests.length = 0;
++		return result;
++	}
++
++	/** One request with its captured body. */
++	async request(id: string | number): Promise<NetworkRequestDetail> {
++		const record = this.#requests.find(candidate => candidate.id === String(id) || candidate.seq === Number(id));
++		if (!record) throw new ToolError(`tab.request(${JSON.stringify(id)}) found no request with that id`);
++		const body = await this.loadResponseBody(record);
++		return {
++			...toPublicRecord(record),
++			...(body ? { body: body.value, contentType: body.contentType, bodyTruncated: body.truncated } : {}),
++		};
++	}
++
++	/** Clear the request log. */
++	async clearRequests(): Promise<void> {
++		this.#requests.length = 0;
++	}
++
++	/** Start a HAR recording (entries come from the request log at stop). */
++	async harStart(options: { content?: HarContentPolicy } = {}): Promise<void> {
++		assertHarStartable(options.content ?? "none", this.#har !== undefined);
++		this.#har = { content: options.content ?? "none", startSeq: this.#requestSeq };
++	}
++
++	/** Stop the HAR recording and write it. */
++	async harStop(options: { path?: string } = {}): Promise<string> {
++		const context = this.#requireRunContext("tab.harStop()");
++		if (!this.#har) throw new ToolError("tab.harStop() found no active HAR recording; call tab.harStart() first");
++		const { content, startSeq } = this.#har;
++		this.#har = undefined;
++		const entries: Record<string, unknown>[] = [];
++		for (const record of this.#requests) {
++			if (record.seq <= startSeq) continue;
++			const body = content === "none" ? undefined : await this.loadResponseBody(record);
++			entries.push(buildHarEntry(record, body, content, record.statusText ?? record.failureText ?? ""));
++		}
++		const destination = options.path
++			? resolveToCwd(options.path, context.session.cwd)
++			: path.join(os.tmpdir(), `omp-browser-${Snowflake.next()}.har`);
++		await Bun.write(destination, `${JSON.stringify(buildHarLog(entries), null, 2)}\n`);
++		return destination;
++	}
++
++	/** The normalised hostname allowlist. */
++	async allowedDomains(): Promise<string[]> {
++		return [...this.#allowedDomains];
++	}
++
++	/** Wait for a matching response after now. */
++	async waitForResponse(
++		pattern: string | RegExp | ((response: CamoufoxResponse) => boolean | Promise<boolean>),
++		opts?: { timeout?: number },
++	): Promise<CamoufoxResponse> {
++		const timeoutMs = resolveWaitTimeout(this.#cellMs, opts?.timeout ?? this.#actionTimeout());
++		const deadline = Date.now() + timeoutMs;
++		const startSeq = this.#requestSeq;
++		let cursor = startSeq;
++		for (;;) {
++			for (const record of this.#requests) {
++				if (record.seq <= cursor || record.status === undefined) continue;
++				cursor = record.seq;
++				const response = new CamoufoxResponse(record, this);
++				const matched =
++					typeof pattern === "function" ? await pattern(response) : urlMatcher(pattern)(record.url);
++				if (matched) return response;
++			}
++			if (Date.now() >= deadline) {
++				throw new ToolError(`tab.waitForResponse() timed out after ${timeoutMs}ms`);
++			}
++			await untilAborted(this.#signal, () => Bun.sleep(50));
++		}
++	}
++
++	// ─── Metrics, vitals, React, WebMCP ───────────────────────────────────
++
++	/** Navigation-timing metrics, like every backend. */
++	async metrics(): Promise<Record<string, number>> {
++		return (await this.#evalExpression(
++			`(() => {
++				const nav = performance.getEntriesByType("navigation")[0];
++				return {
++					Timestamp: performance.now() / 1000,
++					Documents: 1,
++					Nodes: document.querySelectorAll("*").length,
++					...(nav ? { DomContentLoaded: nav.domContentLoadedEventEnd / 1000, Load: nav.loadEventEnd / 1000 } : {}),
++				};
++			})()`,
++			this.#signal,
++		)) as Record<string, number>;
++	}
++
++	#reactHost(): ReactPageHost {
++		return {
++			evaluate: (source, signal) => this.#evalExpression(source, signal ?? this.#signal),
++			addInitSource: async source => {
++				if (source === REACT_HOOK_INIT_SOURCE) this.#reactHook = true;
++				if (source === VITALS_INIT_SOURCE) this.#vitalsScript = true;
++				await this.#addInternalInitSource(source);
++			},
++			reload: async () => {
++				await this.reload({ waitUntil: "load" });
++			},
++		};
++	}
++
++	/** Core Web Vitals (LCP, CLS, INP, FCP, TTFB). */
++	async vitals(options: VitalsOptions = {}): Promise<VitalsResult> {
++		if (!this.#vitalsScript) {
++			this.#vitalsScript = true;
++			await this.#addInternalInitSource(VITALS_INIT_SOURCE);
++		}
++		return await collectVitals(this.#reactHost(), options, this.#signal);
++	}
++
++	/** Install the React DevTools hook and reload so React registers with it. */
++	async reactEnable(): Promise<ReactEnableResult> {
++		return await enableReact(this.#reactHost(), this.#signal);
++	}
++
++	/** The mounted React tree. */
++	async reactTree(options: ReactTreeOptions = {}): Promise<ReactTreeNode[]> {
++		const envelope = await this.#evalExpression(reactTreeSource(options), this.#signal);
++		return requireReactHookResult(envelope as ReactPageEnvelope<ReactTreeNode[]>);
++	}
++
++	/** One React fiber. */
++	async reactInspect(id: number): Promise<ReactInspectResult> {
++		return reactInspectResult(await this.#evalExpression(reactInspectSource(id), this.#signal), id);
++	}
++
++	/** React render recording. */
++	async reactRenders(options: { action: ReactRendersAction }): Promise<ReactRendersResult> {
++		const envelope = await this.#evalExpression(reactRendersSource(options.action), this.#signal);
++		return requireReactHookResult(envelope as ReactPageEnvelope<ReactRendersResult>);
++	}
++
++	/** React Suspense boundaries. */
++	async reactSuspense(options: ReactSuspenseOptions = {}): Promise<ReactSuspenseBoundary[]> {
++		const envelope = await this.#evalExpression(reactSuspenseSource(options), this.#signal);
++		return requireReactHookResult(envelope as ReactPageEnvelope<ReactSuspenseBoundary[]>);
++	}
++
++	/** WebMCP tools are a Chromium feature; Camoufox has none to list. */
++	async webmcpList(_options: WebMcpListOptions = {}): Promise<WebMcpListResult> {
++		throw this.#unsupported("webmcpList", "WebMCP is Chromium-only and Camoufox/Firefox exposes no page tools");
++	}
++
++	async webmcpInvoke(_options: WebMcpInvokeOptions): Promise<WebMcpInvokeResult> {
++		throw this.#unsupported("webmcpInvoke", "WebMCP is Chromium-only and Camoufox/Firefox exposes no page tools");
++	}
++
++	async webmcpEvents(_options: WebMcpEventsOptions = {}): Promise<WebMcpEventsResult> {
++		throw this.#unsupported("webmcpEvents", "WebMCP is Chromium-only and Camoufox/Firefox exposes no page tools");
++	}
++
++	// ─── Recording, trace, profile ────────────────────────────────────────
++
++	#recordingSource(): RecordingFrameSource {
++		let active = false;
++		let loop: Promise<void> | undefined;
++		const tab = this;
++		const capture = async (quality: number): Promise<Uint8Array> =>
++			await tab.captureBytes({ format: "jpeg", quality: Math.max(1, Math.min(100, Math.round(quality))) });
++		return {
++			viewport: async () => {
++				const size = tab.#page.viewportSize() ?? tab.#viewport;
++				return { width: size.width, height: size.height };
++			},
++			start: async (params: RecordingFrameSourceStartParams) => {
++				active = true;
++				const intervalMs = Math.max(33, (params.everyNthFrame ?? 2) * (1000 / 60));
++				loop = (async () => {
++					while (active) {
++						const startedAt = Date.now();
++						try {
++							const data = await capture(params.quality);
++							if (active) await params.onFrame({ data, timestampMs: startedAt });
++						} catch (error) {
++							logger.debug("Camoufox recording frame capture failed", {
++								error: error instanceof Error ? error.message : String(error),
++							});
++							if (tab.#page.isClosed()) return;
++						}
++						await Bun.sleep(Math.max(0, intervalMs - (Date.now() - startedAt)));
++					}
++				})();
++			},
++			stop: async () => {
++				active = false;
++				await loop;
++			},
++			captureFrame: async quality => await capture(quality),
++			installCursor: async () => {
++				if (!tab.#cursorOverlay) {
++					tab.#cursorOverlay = true;
++					await tab.#addInternalInitSource(`(${installCursorOverlay.toString()})()`);
++				}
++				await tab.#evalUser("tab.recordStart()", installCursorOverlay, [], null).catch(() => undefined);
++			},
++			removeCursor: async () => {
++				await tab.#evalUser("tab.recordStop()", removeCursorOverlay, [], null).catch(() => undefined);
++			},
++		};
++	}
++
++	/** Record the viewport to MP4/WebM from repeated captures. */
++	async recordStart(rawPath: string, options?: RecordingOptions): Promise<RecordingStartResult> {
++		const context = this.#requireRunContext("tab.recordStart()");
++		return await this.#recording.start(this.#recordingSource(), rawPath, context.session.cwd, options, context.signal);
++	}
++
++	/** Finalize the recording. */
++	async recordStop(): Promise<RecordingStopResult> {
++		const context = this.#requireRunContext("tab.recordStop()");
++		return await this.#recording.stop({
++			signal: context.signal,
++			output: context.output,
++			excludeWebP: context.session.excludeWebP,
++		});
++	}
++
++	/** Finalize and immediately start another recording. */
++	async recordRestart(rawPath: string, options?: RecordingOptions): Promise<RecordingStartResult> {
++		const context = this.#requireRunContext("tab.recordRestart()");
++		return await this.#recording.restart(this.#recordingSource(), rawPath, context.session.cwd, options, {
++			signal: context.signal,
++			output: context.output,
++			excludeWebP: context.session.excludeWebP,
++		});
++	}
++
++	/** Recording state. */
++	async recording(): Promise<RecordingStatus> {
++		return this.#recording.status();
++	}
++
++	/** Start a Playwright trace (screenshots + DOM snapshots); `traceStop` writes the zip. */
++	async traceStart(options: { screenshots?: boolean; categories?: string[] } = {}): Promise<void> {
++		if (options.categories?.length) {
++			throw this.#unsupported(
++				"traceStart",
++				"DevTools trace categories are Chromium-only; Camoufox records a Playwright trace instead",
++			);
++		}
++		if (this.#tracing) throw new ToolError("tab.traceStart() found an active trace; call tab.traceStop() first");
++		await this.#context.tracing.start({
++			screenshots: options.screenshots ?? true,
++			snapshots: true,
++			sources: false,
++		});
++		this.#tracing = true;
++	}
++
++	/** Stop the trace and write the Playwright trace zip (open with `playwright show-trace`). */
++	async traceStop(options: { path?: string } = {}): Promise<string> {
++		const context = this.#requireRunContext("tab.traceStop()");
++		if (!this.#tracing) throw new ToolError("tab.traceStop() found no active trace; call tab.traceStart() first");
++		this.#tracing = false;
++		const destination = options.path
++			? resolveToCwd(options.path, context.session.cwd)
++			: path.join(os.tmpdir(), `omp-browser-${Snowflake.next()}-trace.zip`);
++		await this.#context.tracing.stop({ path: destination });
++		return destination;
++	}
++
++	/** CPU profiling needs the Chromium DevTools protocol. */
++	async profileStart(_options: { path?: string } = {}): Promise<never> {
++		throw this.#unsupported("profileStart", "CPU profiling needs the Chromium DevTools protocol");
++	}
++
++	async profileStop(_options: { path?: string } = {}): Promise<never> {
++		throw this.#unsupported("profileStop", "CPU profiling needs the Chromium DevTools protocol");
++	}
++}
++
++/** One element, pinned by a kit handle token or selector; its methods act on that element. */
++export class CamoufoxElementHandle {
++	readonly #tab: CamoufoxTab;
++	readonly #spec: TernSelector;
++	readonly #frame: string | null;
++
++	constructor(tab: CamoufoxTab, spec: TernSelector, frame: string | null) {
++		this.#tab = tab;
++		this.#spec = spec;
++		this.#frame = frame;
++	}
++
++	async click(opts?: { button?: MouseButtonName; clickCount?: number }): Promise<void> {
++		await this.#tab.clickIn(this.#spec, this.#frame, { button: opts?.button, count: opts?.clickCount });
++	}
++
++	async dblclick(): Promise<void> {
++		await this.#tab.dblclick(this.#spec, this.#frame);
++	}
++
++	async check(): Promise<void> {
++		await this.#tab.check(this.#spec, this.#frame);
++	}
++
++	async uncheck(): Promise<void> {
++		await this.#tab.uncheck(this.#spec, this.#frame);
++	}
++
++	async highlight(): Promise<void> {
++		await this.#tab.highlight(this.#spec, undefined, this.#frame);
++	}
++
++	async type(text: string, _opts?: { delay?: number }): Promise<void> {
++		await this.#tab.type(this.#spec, text, this.#frame);
++	}
++
++	async fill(value: string): Promise<void> {
++		await this.#tab.fill(this.#spec, value, this.#frame);
++	}
++
++	async press(key: string): Promise<void> {
++		await this.#tab.pressIn(key, { selector: this.#spec }, this.#frame);
++	}
++
++	async hover(): Promise<void> {
++		await this.#tab.hover(this.#spec, this.#frame);
++	}
++
++	async focus(): Promise<void> {
++		await this.#tab.focus(this.#spec, this.#frame);
++	}
++
++	async select(...values: SelectOptionInput[]): Promise<SelectResult> {
++		return await this.#tab.selectIn(this.#spec, values, this.#frame);
++	}
++
++	async uploadFile(...paths: string[]): Promise<void> {
++		await this.#tab.uploadFileIn(this.#spec, paths, this.#frame);
++	}
++
++	async scrollIntoView(): Promise<void> {
++		await this.#tab.scrollIntoView(this.#spec, this.#frame);
++	}
++
++	async boundingBox(): Promise<BoundingBox | null> {
++		return await this.#tab.box(this.#spec, this.#frame);
++	}
++
++	async isVisible(): Promise<boolean> {
++		return await this.#tab.isVisible(this.#spec, this.#frame);
++	}
++
++	async isHidden(): Promise<boolean> {
++		return !(await this.isVisible());
++	}
++
++	async text(): Promise<string> {
++		return (await this.#tab.text(this.#spec, this.#frame)) ?? "";
++	}
++
++	async html(): Promise<string> {
++		return (await this.#tab.html(this.#spec, this.#frame)) ?? "";
++	}
++
++	async value(): Promise<string | string[] | null> {
++		return await this.#tab.value(this.#spec, this.#frame);
++	}
++
++	async attr(name: string): Promise<string | null> {
++		return await this.#tab.attr(this.#spec, name, this.#frame);
++	}
++
++	async styles(properties?: string[]): Promise<Record<string, string> | null> {
++		return await this.#tab.styles(this.#spec, properties, this.#frame);
++	}
++
++	async isEnabled(): Promise<boolean> {
++		return await this.#tab.isEnabled(this.#spec, this.#frame);
++	}
++
++	async isChecked(): Promise<boolean> {
++		return await this.#tab.isChecked(this.#spec, this.#frame);
++	}
++
++	async evaluate<R = unknown>(fn: unknown, ...args: unknown[]): Promise<R> {
++		return (await this.#tab.evaluateOnElement(this.#spec, fn, args, this.#frame)) as R;
++	}
++
++	async dispose(): Promise<void> {}
++}
++
++/** One child frame; its methods act inside that frame. */
++export class CamoufoxFrame {
++	readonly #tab: CamoufoxTab;
++	readonly #framePath: string;
++
++	constructor(tab: CamoufoxTab, framePath: string) {
++		this.#tab = tab;
++		this.#framePath = framePath;
++	}
++
++	/** Index path from the main frame (`0`, `1.0`). */
++	get path(): string {
++		return this.#framePath;
++	}
++
++	async click(selector: string | TernSelector, opts?: { button?: MouseButtonName; clickCount?: number }): Promise<void> {
++		await this.#tab.clickIn(selector, this.#framePath, { button: opts?.button, count: opts?.clickCount });
++	}
++
++	async fill(selector: string | TernSelector, value: string): Promise<void> {
++		await this.#tab.fill(selector, value, this.#framePath);
++	}
++
++	async type(selector: string | TernSelector, text: string, _opts?: { delay?: number }): Promise<void> {
++		await this.#tab.type(selector, text, this.#framePath);
++	}
++
++	async press(selector: string | TernSelector, key: string): Promise<void> {
++		await this.#tab.pressIn(key, { selector }, this.#framePath);
++	}
++
++	async text(selector?: string | TernSelector): Promise<string | null> {
++		return await this.#tab.text(selector, this.#framePath);
++	}
++
++	async html(selector?: string | TernSelector): Promise<string | null> {
++		return await this.#tab.html(selector, this.#framePath);
++	}
++
++	async value(selector: string | TernSelector): Promise<string | string[] | null> {
++		return await this.#tab.value(selector, this.#framePath);
++	}
++
++	async attr(selector: string | TernSelector, name: string): Promise<string | null> {
++		return await this.#tab.attr(selector, name, this.#framePath);
++	}
++
++	async count(selector: string | TernSelector): Promise<number> {
++		return await this.#tab.count(selector, this.#framePath);
++	}
++
++	async isVisible(selector: string | TernSelector): Promise<boolean> {
++		return await this.#tab.isVisible(selector, this.#framePath);
++	}
++
++	async ariaSnapshot(): Promise<string> {
++		const snapshot = await this.#tab.ariaSnapshotIn(undefined, undefined, this.#framePath);
++		return snapshot as string;
++	}
++
++	async evaluate<R = unknown>(fn: unknown, ...args: unknown[]): Promise<R> {
++		return (await this.#tab.evaluateIn(fn, args, this.#framePath)) as R;
++	}
++
++	async waitFor(
++		selector: string | TernSelector,
++		opts?: { visible?: boolean; timeout?: number },
++	): Promise<boolean> {
++		if (opts?.visible === false) {
++			return (await this.#tab.waitForSelectorIn(selector, { timeout: opts.timeout, hidden: true }, this.#framePath)) === null;
++		}
++		await this.#tab.waitForIn(selector, opts, this.#framePath);
++		return true;
++	}
++
++	async waitForSelector(selector: string | TernSelector, opts?: { timeout?: number }): Promise<boolean> {
++		return (await this.#tab.waitForSelectorIn(selector, opts, this.#framePath)) !== null;
++	}
++
++	async screenshot(selector?: string | TernSelector): Promise<string | ScreenshotChangeResult> {
++		return await this.#tab.screenshotIn(selector === undefined ? {} : { selector }, this.#framePath);
++	}
++}
+--- a/packages/coding-agent/src/tools/browser/registry.ts
++++ b/packages/coding-agent/src/tools/browser/registry.ts
+@@ -39,6 +39,8 @@
+ import type { TernKind } from "./tern/kind";
+ import { TernSocketClient } from "./tern/wire";
+ import type { UnitLease } from "./unit-lease";
++import { CamoufoxHost } from "./camoufox/host";
++import type { CamoufoxKind } from "./camoufox/kind";
+ import { WebKitHost } from "./webkit/host";
+ import type { WebKitKind } from "./webkit/kind";
+ 
+@@ -53,7 +55,7 @@
+ 	| { kind: "connected"; cdpUrl: string }
+ 	| RelayKind;
+ 
+-export type BrowserKind = PuppeteerBrowserKind | CmuxKind | TernKind | WebKitKind;
++export type BrowserKind = PuppeteerBrowserKind | CmuxKind | TernKind | WebKitKind | CamoufoxKind;
+ 
+ export type BrowserKindTag = BrowserKind["kind"];
+ 
+@@ -99,7 +101,18 @@
+ 	webkit: WebKitHost;
+ }
+ 
+-export type BrowserHandle = PuppeteerBrowserHandle | CmuxBrowserHandle | TernBrowserHandle | WebKitBrowserHandle;
++/** The Camoufox browser process (Playwright/Juggler) whose contexts are this handle's tabs. */
++export interface CamoufoxBrowserHandle extends BrowserHandleCommon {
++	kind: CamoufoxKind;
++	camoufox: CamoufoxHost;
++}
++
++export type BrowserHandle =
++	| PuppeteerBrowserHandle
++	| CmuxBrowserHandle
++	| TernBrowserHandle
++	| WebKitBrowserHandle
++	| CamoufoxBrowserHandle;
+ 
+ /**
+  * Durable-ownership scope for a browser handle, or undefined unless it is the project-shared daemon-supervised
+@@ -233,6 +246,8 @@
+ 			return `tern:${kind.socketPath}:${kind.pane}`;
+ 		case "webkit":
+ 			return `webkit:${kind.path}`;
++		case "camoufox":
++			return `camoufox:${kind.path}:${kind.headless ? "1" : "0"}:${kind.insecure ? "tls" : ""}`;
+ 	}
+ }
+ 
+@@ -248,6 +263,7 @@
+ 	if ("client" in handle) return true;
+ 	if ("tern" in handle) return handle.tern.connected;
+ 	if ("webkit" in handle) return handle.webkit.client.connected;
++	if ("camoufox" in handle) return handle.camoufox.connected;
+ 	return handle.browser.connected;
+ }
+ 
+@@ -468,6 +484,8 @@
+ 		}
+ 		case "webkit":
+ 			return { key, kind, webkit: await WebKitHost.launch(kind.path, kind.viewer, opts.signal), refCount: 0 };
++		case "camoufox":
++			return { key, kind, camoufox: await CamoufoxHost.launch(kind, opts.signal), refCount: 0 };
+ 		case "headless": {
+ 			// Every real omp process (anything with a CLI worker host) MUST use the project-shared daemon-supervised
+ 			// Chromium: per-process launches produced launch storms and orphaned process trees. The process-local launch
+@@ -518,6 +536,8 @@
+ 	if ("tern" in handle) return handle.tern.close();
+ 	// The WebKit host is omp's own process whoever asked: it stops with its last tab, `kill` or not.
+ 	if ("webkit" in handle) return await handle.webkit.close();
++	// Camoufox is omp's own browser process whoever asked: it stops with its last tab, `kill` or not.
++	if ("camoufox" in handle) return await handle.camoufox.close();
+ 	const kind = handle.kind.kind;
+ 	if (kind === "headless" && handle.sharedDaemon) {
+ 		// The daemon owns the Chromium; drop only our CDP connection and lease (stopping the unit would tear down every
+--- a/packages/coding-agent/src/tools/browser/settings.ts
++++ b/packages/coding-agent/src/tools/browser/settings.ts
+@@ -161,6 +161,32 @@
+ 	},
+ });
+ 
++export const cfgBrowserCamoufox = register({
++	id: "browser.camoufox",
++	type: "boolean",
++	default: true,
++	ui: {
++		tab: "tools",
++		group: "Grep & Browser",
++		label: "Camoufox Browser",
++		description:
++			'On Android/Termux, Camoufox (a stealth Firefox fork, driven through Playwright) is the only browser omp can drive: every open uses it, explicit relay/Tern/WebKit/Chromium/CDP/executable apps are refused, and there is no Chromium fallback. Off Android it opens only with app: "camoufox" and an installed executable (see Browser Camoufox Path). Set PI_BROWSER_CAMOUFOX=0 or PI_BROWSER_CAMOUFOX=1 to override.',
++	},
++});
++
++export const cfgBrowserCamoufoxPath = register({
++	id: "browser.camoufoxPath",
++	type: "string",
++	default: undefined,
++	ui: {
++		tab: "tools",
++		group: "Grep & Browser",
++		label: "Browser Camoufox Path",
++		description:
++			"The Camoufox executable (camoufox-bin), or a directory holding it. If unset, omp runs $PREFIX/opt/camoufox/camoufox-bin (the bd-loser/camoufox-termux install location). Supports ~. PI_BROWSER_CAMOUFOX_PATH overrides it.",
++	},
++});
++
+ export const cfgBrowserFreezeOnTurnEnd = register({
+ 	id: "browser.freezeOnTurnEnd",
+ 	type: "boolean",
+--- a/packages/coding-agent/src/tools/browser/select-kind.ts
++++ b/packages/coding-agent/src/tools/browser/select-kind.ts
+@@ -4,6 +4,7 @@
+ import { ToolError } from "../tool-errors";
+ import type { BrowserParams } from "./actions";
+ import { normalizeAppArgs } from "./attach";
++import { isAndroidPlatform, requireCamoufoxKind } from "./camoufox/kind";
+ import { resolveCmuxKind } from "./cmux/rpc";
+ import type { BrowserKind, PuppeteerBrowserKind } from "./registry";
+ import { isRelayOnly, resolveRelayEndpoint, selectRelayKind } from "./relay/kind";
+@@ -12,6 +13,8 @@
+ import { resolveTernKind } from "./tern/kind";
+ import { resolveWebKitKind } from "./webkit/kind";
+ import {
++	cfgBrowserCamoufox,
++	cfgBrowserCamoufoxPath,
+ 	cfgBrowserCdpUrl,
+ 	cfgBrowserCmux,
+ 	cfgBrowserHeadless,
+@@ -23,7 +26,7 @@
+ } from "./settings";
+ 
+ /** Browsers `app` names by keyword; any other `app` is a CDP endpoint URL or an executable path. */
+-const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "own", "auto"];
++const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "camoufox", "own", "auto"];
+ 
+ /** A `scheme://` string names a CDP endpoint to attach to; Windows drive paths (`C:\`) do not match. */
+ export const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+@@ -40,6 +43,14 @@
+  * {@link ownBrowserKind}. `app: "auto"` skips the relay. Tern and cmux are automatic only while no
+  * other omp owns the terminal, and no user surface is automatic for a subagent.
+  * `PI_BROWSER_RELAY=only` (side-panel sessions) sends every open to the relay and rejects any other `app`.
++ *
++ * On Android none of that applies: Camoufox is the only browser omp can
++ * drive there (no Chromium build exists), so every open resolves to it,
++ * an explicit other `app` (relay/Tern/WebKit/Chromium, a CDP URL, an
++ * executable path) and `target` throw, relay/CDP/Tern/cmux/WebKit settings
++ * are ignored, a headed open without a display throws, and a missing or
++ * disabled Camoufox is an install error — never a fallback. Off Android
++ * Camoufox is explicit only (`app: "camoufox"`); it is never automatic.
+  */
+ export function selectBrowserKind(
+ 	params: BrowserParams,
+@@ -47,6 +58,34 @@
+ 	env: Record<string, string | undefined> = process.env,
+ ): BrowserKind {
+ 	const app = params.app;
++	if (isAndroidPlatform()) {
++		if (app !== undefined && app !== "camoufox" && app !== "own" && app !== "auto") {
++			throw new ToolError(
++				`app: ${JSON.stringify(app)} is unavailable on Android: Camoufox is the only browser omp can drive here (no Chromium fallback). Omit app, or pass app: "camoufox".`,
++			);
++		}
++		if (params.target !== undefined) {
++			throw new ToolError(
++				"target is unavailable on Android: Camoufox has no user pages to adopt. Omit target and open a tab by url.",
++			);
++		}
++		const headed = params.headed ?? !cfgBrowserHeadless.get(session.settings);
++		if (headed && !env.DISPLAY && !env.WAYLAND_DISPLAY) {
++			throw new ToolError(
++				"A headed Camoufox window needs a display, and neither DISPLAY nor WAYLAND_DISPLAY is set. Open headless (headed: false), or start a Termux:X11/Wayland session first.",
++			);
++		}
++		return requireCamoufoxKind(
++			{
++				// An explicit app: "camoufox" wins over the setting, like app: "webkit".
++				settingEnabled: app === "camoufox" || cfgBrowserCamoufox.get(session.settings),
++				settingPath: cfgBrowserCamoufoxPath.get(session.settings),
++				headless: !headed,
++				insecure: params.insecure,
++			},
++			env,
++		);
++	}
+ 	if (isRelayOnly(env)) {
+ 		if (app !== undefined && app !== "relay") {
+ 			throw new ToolError(
+@@ -92,6 +131,16 @@
+ 				`app: "webkit" requires omp's WebKit engine, and none is installed: its host executable must be ${getWebKitHostPath()}, or be named by PI_BROWSER_WEBKIT_PATH or the browser.webkitPath setting, with PI_BROWSER_WEBKIT not set to 0.`,
+ 			);
+ 		}
++		case "camoufox":
++			return requireCamoufoxKind(
++				{
++					settingEnabled: true,
++					settingPath: cfgBrowserCamoufoxPath.get(session.settings),
++					headless: params.headed === undefined ? cfgBrowserHeadless.get(session.settings) : !params.headed,
++					insecure: params.insecure,
++				},
++				env,
++			);
+ 		case "chromium":
+ 			return chromiumKind(params, session);
+ 		case "own":
+--- a/packages/coding-agent/src/tools/browser/tab-supervisor.ts
++++ b/packages/coding-agent/src/tools/browser/tab-supervisor.ts
+@@ -26,6 +26,7 @@
+ import { ToolAbortError, toWorkerErrorPayload } from "../tool-errors";
+ import { ToolError } from "../tool-errors";
+ import { gracefulKillTreeOnce, isChromiumBrowserExecutable, pickElectronTarget } from "./attach";
++import type * as Camoufox from "./camoufox/tab";
+ import type * as Cmux from "./cmux/cmux-tab";
+ import { CmuxUnavailableError, mapWaitUntil } from "./cmux/rpc";
+ import { browserConnection, DEFAULT_VIEWPORT, privateTargetId, targetIdForPage, targetIdForTarget } from "./launch";
+@@ -43,6 +44,7 @@
+ 	acquireBrowser,
+ 	type BrowserHandle,
+ 	type BrowserKindTag,
++	type CamoufoxBrowserHandle,
+ 	type CmuxBrowserHandle,
+ 	holdBrowser,
+ 	killParkedSpawnedApps,
+@@ -223,7 +225,14 @@
+ 	ternTab: Tern.TernTab;
+ }
+ 
+-export type TabSession = WorkerTabSession | CmuxTabSession | TernTabSession | WebKitTabSession;
++/** A tab in its own Camoufox context (Playwright page), driven in-process like Tern/cmux. */
++export interface CamoufoxTabSession extends TabSessionBase<CamoufoxBrowserHandle> {
++	backend: "camoufox";
++	/** The tab's driver. */
++	camoufoxTab: Camoufox.CamoufoxTab;
++}
++
++export type TabSession = WorkerTabSession | CmuxTabSession | TernTabSession | WebKitTabSession | CamoufoxTabSession;
+ 
+ export interface AcquireTabOptions {
+ 	url?: string;
+@@ -776,7 +785,7 @@
+ 				}
+ 				const reuseViewportCall: RunTabOptions | undefined = !opts.viewport
+ 					? undefined
+-					: existing.backend === "tern" || existing.backend === "webkit"
++					: existing.backend === "tern" || existing.backend === "webkit" || existing.backend === "camoufox"
+ 						? {
+ 								callChain: [
+ 									{
+@@ -832,6 +841,8 @@
+ 				// The user may have navigated or switched tabs since: the result reports where the page is now.
+ 				if (existing.backend === "tern" || existing.backend === "webkit") {
+ 					existing.info = await existing.ternTab.readyInfo();
++				} else if (existing.backend === "camoufox") {
++					existing.info = await existing.camoufoxTab.readyInfo();
+ 				} else if (existing.backend === "worker") {
+ 					await refreshWorkerInfo(existing);
+ 				}
+@@ -850,14 +861,16 @@
+ 		}
+ 	}
+ 
+-	if ("client" in browser || "tern" in browser || "webkit" in browser) {
++	if ("client" in browser || "tern" in browser || "webkit" in browser || "camoufox" in browser) {
+ 		try {
+ 			const result =
+ 				"client" in browser
+ 					? await acquireCmuxTab(name, browser, opts)
+ 					: "tern" in browser
+ 						? await acquireTernTab(name, browser, opts)
+-						: await acquireWebKitTab(name, browser, opts);
++						: "webkit" in browser
++							? await acquireWebKitTab(name, browser, opts)
++							: await acquireCamoufoxTab(name, browser, opts);
+ 			if (tempHold) await releaseBrowser(browser, { kill: false });
+ 			return result;
+ 		} catch (error) {
+@@ -1379,6 +1392,80 @@
+ 		throw error;
+ 	}
+ 	if (unfinished) throw tabStaysOpenError(name, unfinished);
++	return { tab, created: true };
++}
++
++/**
++ * Open a Camoufox tab: a fresh Playwright context configured like a Tern
++ * PiP (dialogs, allowlist, init scripts, downloads, user agent, insecure),
++ * then the first real navigation. A mobile/touch viewport is supported
++ * (Playwright fixes it per context), unlike Tern/WebKit. `opts.target`
++ * names nothing: Camoufox has no pages of the user's to adopt, and
++ * selection already refuses it on Android. The context closes again when
++ * anything after its open fails.
++ */
++async function acquireCamoufoxTab(
++	name: string,
++	browser: CamoufoxBrowserHandle,
++	opts: AcquireTabOptions,
++): Promise<AcquireTabResult> {
++	if (opts.target !== undefined) {
++		throw new ToolError(
++			"target is unavailable on the Camoufox backend: it has no user pages to adopt. Omit target and open a tab by url.",
++		);
++	}
++	const startedAt = opts.deadlineStartMs ?? performance.now();
++	// Loaded on first use, like `acquireTernTab`: the driver (and the lazy
++	// playwright-core import behind it) stays out of sessions that never
++	// open a Camoufox tab.
++	const { CamoufoxTab } = await import("./camoufox/tab");
++	const camoufoxTab = await CamoufoxTab.open(browser.camoufox, {
++		name,
++		viewport: opts.viewport ?? DEFAULT_VIEWPORT,
++		timeoutMs: opts.timeoutMs,
++		signal: opts.signal,
++		dialogs: opts.dialogs,
++		allowedDomains: opts.allowedDomains,
++		initScripts: opts.initScripts,
++		downloadsPath: opts.downloadsPath,
++		userAgent: opts.userAgent,
++		insecure: opts.insecure,
++	});
++	let tab: CamoufoxTabSession;
++	try {
++		if (opts.url && opts.url !== "about:blank") {
++			await camoufoxTab.goto(opts.url, {
++				waitUntil: opts.waitUntil ?? "load",
++				timeoutMs: openNavigationMs(opts, startedAt),
++			});
++		}
++		const info = await camoufoxTab.readyInfo();
++		if (opts.signal?.aborted) throw new ToolAbortError("Browser tab open aborted");
++		holdBrowser(browser);
++		tab = {
++			name,
++			browser,
++			targetId: info.targetId,
++			camoufoxTab,
++			backend: "camoufox",
++			state: "alive",
++			info,
++			pending: new Map(),
++			dialogPolicy: opts.dialogs,
++			allowedDomains: opts.allowedDomains ? [...opts.allowedDomains] : undefined,
++			kindTag: browser.kind.kind,
++			ownerSessionId: opts.ownerSessionId,
++			ownerAgentId: opts.ownerAgentId,
++			ownerAgentKey: opts.ownerAgentKey,
++			persist: opts.persist ?? false,
++			lastActivityAt: Date.now(),
++			frozen: false,
++		};
++		tabs.set(name, tab);
++	} catch (error) {
++		await camoufoxTab.close({ timeoutMs: DEFAULT_TAB_CLOSE_TIMEOUT_MS }).catch(() => undefined);
++		throw error;
++	}
+ 	return { tab, created: true };
+ }
+ 
+@@ -1660,13 +1747,13 @@
+ 		);
+ 		return await Promise.race([promise, Promise.reject(replaced)]);
+ 	}
+-	if (tab.backend === "cmux" || tab.backend === "tern" || tab.backend === "webkit") {
++	if (tab.backend === "cmux" || tab.backend === "tern" || tab.backend === "webkit" || tab.backend === "camoufox") {
+ 		const runSignal = opts.signal ? AbortSignal.any([opts.signal, closeAc.signal]) : closeAc.signal;
+ 		try {
+ 			// In-process runners stay out of worker-backed tabs. A close during
+ 			// this import aborts `runSignal` and rejects `promise` first.
+ 			const { callInProcessTab, runInProcessTab } = await import("./in-process-run");
+-			const targetTab = tab.backend === "cmux" ? tab.cmuxTab : tab.ternTab;
++			const targetTab = tab.backend === "cmux" ? tab.cmuxTab : tab.backend === "camoufox" ? tab.camoufoxTab : tab.ternTab;
+ 			// `.then(resolve, reject)` publishes the call's real outcome to
+ 			// `promise`, but `releaseTab` may have already rejected it —
+ 			// `Promise.withResolvers` settles on the first call and later
+@@ -1700,6 +1787,13 @@
+ 			// not look stale to the sweep right after it finishes.
+ 			tab.lastActivityAt = Date.now();
+ 			// Tern and WebKit pages report url/title through the tab itself (no worker `ready`).
++			if (tab.backend === "camoufox") {
++				tab.info = { ...tab.info, url: tab.camoufoxTab.url(), title: tab.camoufoxTab.lastTitle };
++				const gone = tab.camoufoxTab.gone;
++				if (gone !== undefined && tabs.get(name) === tab && tab.state === "alive") {
++					await forceKillTab(name, gone);
++				}
++			}
+ 			if (tab.backend === "tern" || tab.backend === "webkit") {
+ 				tab.info = { ...tab.info, url: tab.ternTab.url(), title: tab.ternTab.lastTitle };
+ 				// The backend no longer has the tab's block: drop the stale handle, so later calls say why
+@@ -2143,6 +2237,23 @@
+ 		}
+ 		return await releaseClosedTab(tab, name, opts, timeoutMs, closeError);
+ 	}
++	if (tab.backend === "camoufox") {
++		tab.camoufoxTab.discardRuntime();
++		let closeError: unknown;
++		if (wasAlive) {
++			try {
++				await waitForTabCleanup(
++					tab,
++					timeoutMs,
++					`Camoufox tab ${JSON.stringify(name)} (close)`,
++					tab.camoufoxTab.close({ timeoutMs }),
++				);
++			} catch (err) {
++				closeError = err;
++			}
++		}
++		return await releaseClosedTab(tab, name, opts, timeoutMs, closeError);
++	}
+ 	if (tab.backend === "cmux") {
+ 		tab.cmuxTab.discardRuntime();
+ 		let closeError: unknown;
+@@ -2253,7 +2364,10 @@
+ }
+ 
+ export async function dropHeadlessTabs(): Promise<void> {
+-	const names = [...tabs.values()].filter(tab => tab.kindTag === "headless").map(tab => tab.name);
++	// Camoufox tabs drop too: its window mode is fixed at launch, like Chromium's.
++	const names = [...tabs.values()]
++		.filter(tab => tab.kindTag === "headless" || tab.kindTag === "camoufox")
++		.map(tab => tab.name);
+ 	for (const name of names) await releaseTab(name);
+ }
+ 
+@@ -2304,7 +2418,8 @@
+ 	let demoted = 0;
+ 	for (const tab of tabs.values()) {
+ 		if (tab.ownerSessionId !== ownerId || tab.persist !== true) continue;
+-		if (tab.kindTag !== "headless" && tab.kindTag !== "webkit" && tab.kindTag !== "tern") continue;
++		if (tab.kindTag !== "headless" && tab.kindTag !== "webkit" && tab.kindTag !== "tern" && tab.kindTag !== "camoufox")
++			continue;
+ 		// An adopted Tern block is the user's own PiP: releasing it hands the block back, it is not ours to reap.
+ 		if (tab.backend === "tern" && tab.ternTab.adopted !== undefined) continue;
+ 		tab.persist = false;
+@@ -2338,7 +2453,9 @@
+ function isIdleManaged(tab: TabSession): boolean {
+ 	return (
+ 		isSettleManaged(tab) ||
+-		((tab.backend === "tern" || tab.backend === "webkit") && tab.state === "alive" && !tab.persist)
++		((tab.backend === "tern" || tab.backend === "webkit" || tab.backend === "camoufox") &&
++			tab.state === "alive" &&
++			!tab.persist)
+ 	);
+ }
+ 
+@@ -3203,11 +3320,13 @@
+ 
+ /** Teardown half of {@link forceKillTab} for a cmux or Tern surface or a WebKit block, published through the release single-flight. */
+ async function forceKillSurfaceTab(
+-	tab: CmuxTabSession | TernTabSession | WebKitTabSession,
++	tab: CmuxTabSession | TernTabSession | WebKitTabSession | CamoufoxTabSession,
+ 	name: string,
+ ): Promise<void> {
+ 	if (tab.backend === "tern" || tab.backend === "webkit")
+ 		await tab.ternTab.close({ timeoutMs: DEFAULT_TAB_CLOSE_TIMEOUT_MS }).catch(() => undefined);
++	if (tab.backend === "camoufox")
++		await tab.camoufoxTab.close({ timeoutMs: DEFAULT_TAB_CLOSE_TIMEOUT_MS }).catch(() => undefined);
+ 	await releaseBrowser(tab.browser, { kill: false });
+ 	tabs.delete(name);
+ }
+--- a/packages/coding-agent/src/tools/browser/actions.ts
++++ b/packages/coding-agent/src/tools/browser/actions.ts
+@@ -97,7 +97,7 @@
+ 	"name?": type("string").describe("tab id (default 'main')"),
+ 	"url?": type("string").describe("url to open"),
+ 	"app?": type("string").describe(
+-		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
++		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'camoufox' (Firefox fork; the only browser on Android, explicit-only elsewhere), 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium; Camoufox on Android), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn. On Android every other app value is refused: there is no Chromium fallback",
+ 	),
+ 	"argv?": type("string[]").describe("extra cli args when app is an executable path"),
+ 	"target?": type("string").describe(
+@@ -444,6 +444,14 @@
+ 	) {
+ 		// Reopening a managed Chromium tab without `headed` keeps the window mode it opened in.
+ 		kind = existingKind;
++	} else if (
++		existingKind?.kind === "camoufox" &&
++		params.headed === undefined &&
++		(!params.insecure || existingKind.insecure) &&
++		resolved.kind === "camoufox"
++	) {
++		// Reopening a Camoufox tab without `headed` keeps the window mode it opened in.
++		kind = existingKind;
+ 	} else if (resolved.kind === "webkit" && autoWebKit && existing) {
+ 		// A tab that fell back to Chromium keeps it, as does one opened while the WebKit host was not installed.
+ 		const chromium = chromiumKind(params, session);
+@@ -498,7 +506,7 @@
+ 			failures.push({ backend: "webkit", reason: chromiumOnly });
+ 			kind = chromiumKind(params, session);
+ 		}
+-		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : "Chromium";
++		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : kind.kind === "camoufox" ? "Camoufox" : "Chromium";
+ 		const notes = failures.map(failure =>
+ 			failure.backend === "tern"
+ 				? `Tern cannot show a browser here (${failure.reason}); opened ${opened} instead. Pass app: "own" to skip Tern, or app: "tern" to require it.`
+@@ -567,6 +575,9 @@
+ ): Promise<string | undefined> {
+ 	// The relay is the only browser: nothing omp runs itself needs installing (an explicit app throws at resolve).
+ 	if (isRelayOnly()) return undefined;
++	// Android's only browser is Camoufox: no WebKit engine is downloaded there,
++	// and selection would refuse a WebKit open anyway.
++	if (process.platform === "android") return undefined;
+ 	const explicit = params.app === "webkit";
+ 	const pending = await webKitEngineToInstall({
+ 		settingEnabled: explicit || cfgBrowserWebKit.get(session.settings),
+@@ -636,6 +647,7 @@
+ function replacesTab(tab: TabSession, params: BrowserParams): boolean {
+ 	return (
+ 		(params.app === "webkit" && tab.kindTag !== "webkit") ||
++		(params.app === "camoufox" && tab.kindTag !== "camoufox") ||
+ 		(params.init_scripts?.length ?? 0) > 0 ||
+ 		params.downloads !== undefined ||
+ 		params.user_agent !== undefined ||
+@@ -1155,6 +1167,9 @@
+ 			? "omp's WebKit browser (in a window)"
+ 			: "omp's headless WebKit browser";
+ 	}
++	if (tab.backend === "camoufox") {
++		return tab.browser.kind.headless ? "omp's headless Camoufox" : "omp's Camoufox (in a window)";
++	}
+ 	const handle = tab.browser;
+ 	if (!("browser" in handle)) {
+ 		return `cmux browser (${handle.kind.surface ?? "split"})`;
+@@ -1220,5 +1235,7 @@
+ 			return `tern:pane ${kind.pane}`;
+ 		case "webkit":
+ 			return "omp's headless WebKit";
+-	}
+-}
++		case "camoufox":
++			return `Camoufox (${kind.headless ? "headless" : "in a window"}, ${kind.path})`;
++	}
++}
+--- a/packages/coding-agent/src/tools/browser.ts
++++ b/packages/coding-agent/src/tools/browser.ts
+@@ -22,6 +22,7 @@
+ export { isRelayOnly, type RelayKind, resolveRelayKind } from "./browser/relay/kind";
+ export { type TernKind, resolveTernKind } from "./browser/tern/kind";
+ export { resolveWebKitKind, type WebKitKind } from "./browser/webkit/kind";
++export { type CamoufoxKind, resolveCamoufoxKind } from "./browser/camoufox/kind";
+ export type { Observation, ObservationEntry } from "./browser/tab-protocol";
+ 
+ /**
+--- a/packages/coding-agent/src/tools/browser/scratch-page.ts
++++ b/packages/coding-agent/src/tools/browser/scratch-page.ts
+@@ -7,7 +7,9 @@
+  */
+ import { getProjectDir, logger, untilAborted } from "@oh-my-pi/pi-utils";
+ import type { Page } from "puppeteer-core";
+-import { browserConnection, privateTargetId } from "./launch";
++import { withScratchCamoufoxPage } from "./camoufox/host";
++import { requireCamoufoxKind } from "./camoufox/kind";
++import { browserConnection, DEFAULT_VIEWPORT, privateTargetId } from "./launch";
+ import {
+ 	closeSharedTargetUntilGone,
+ 	forgetSharedTarget,
+@@ -73,6 +75,22 @@
+ 		}
+ 		await releaseBrowser(handle, { kill: false });
+ 	}
++}
++
++/**
++ * The Android scratch page: {@link withScratchPage}'s shape on Camoufox, the
++ * only browser there. A fresh context at the default viewport (or
++ * `viewport`) on a browser launched for the call; a missing Camoufox throws
++ * its install error, never a Chromium substitute. Settings are not read
++ * (scratch callers have no session): the executable resolves from
++ * `PI_BROWSER_CAMOUFOX_PATH` or the Termux default location.
++ */
++export async function withScratchAndroidPage<T>(
++	signal: AbortSignal,
++	use: (page: import("playwright-core").Page) => Promise<T>,
++	viewport: { width: number; height: number; deviceScaleFactor?: number } = DEFAULT_VIEWPORT,
++): Promise<T> {
++	return await withScratchCamoufoxPage(signal, use, requireCamoufoxKind({ headless: true }), { viewport });
+ }
+ 
+ /** Claim a scratch page so the orphan reaper closes it if this process dies first (issue #10022). */
+--- a/packages/coding-agent/src/tools/browser/page-shot.ts
++++ b/packages/coding-agent/src/tools/browser/page-shot.ts
+@@ -4,8 +4,9 @@
+  * a link to the page.
+  */
+ import { untilAborted } from "@oh-my-pi/pi-utils";
++import { isAndroidPlatform } from "./camoufox/kind";
+ import { applyStealthPatches, applyViewport, chromiumAvailability, isPuppeteerTimeout } from "./launch";
+-import { withScratchPage } from "./scratch-page";
++import { withScratchAndroidPage, withScratchPage } from "./scratch-page";
+ 
+ /** Longest the page may take to go quiet; one still busy then is captured as it stands. */
+ const SETTLE_TIMEOUT_MS = 15_000;
+@@ -19,6 +20,21 @@
+  * `signal` aborts.
+  */
+ export async function capturePage(url: string, signal: AbortSignal): Promise<Uint8Array> {
++	if (isAndroidPlatform()) {
++		// Camoufox is the only browser on Android; a missing one throws its
++		// install error from the scratch helper.
++		return withScratchAndroidPage(signal, async page => {
++			try {
++				await untilAborted(signal, () =>
++					page.goto(url, { waitUntil: "networkidle", timeout: SETTLE_TIMEOUT_MS }),
++				);
++			} catch (error) {
++				// A page that polls or streams never goes quiet.
++				if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
++			}
++			return await untilAborted(signal, () => page.screenshot({ type: "png" }));
++		});
++	}
+ 	if ((await chromiumAvailability()) !== "installed") throw new Error("no Chromium installed");
+ 	return withScratchPage(signal, async (page, handle) => {
+ 		await untilAborted(signal, () => applyViewport(page));
+--- a/packages/coding-agent/src/web/browse.ts
++++ b/packages/coding-agent/src/web/browse.ts
+@@ -1,9 +1,10 @@
+ import type { ReaderResponse } from "@oh-my-pi/pi-natives";
+ import { errorMessage, sleepLong, untilAborted } from "@oh-my-pi/pi-utils";
+ import type { HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
++import { isAndroidPlatform } from "../tools/browser/camoufox/kind";
+ import { applyStealthPatches, applyViewport, isPuppeteerTimeout } from "../tools/browser/launch";
+ import { isNavigatedContextError, readyStateInPage } from "../tools/browser/navigation";
+-import { withScratchPage } from "../tools/browser/scratch-page";
++import { withScratchAndroidPage, withScratchPage } from "../tools/browser/scratch-page";
+ 
+ const DOCUMENT_SETTLE_MS = 2_000;
+ 
+@@ -108,6 +109,64 @@
+ 	return settledDocument(page, signal);
+ }
+ 
++/**
++ * The Android leg of {@link browse}: the same hooks and result on a
++ * Camoufox scratch page (the only browser there). `afterNavigation` is
++ * typed for a Puppeteer page; it receives the raw Playwright page, whose
++ * `$`/`waitForSelector`/`waitForNavigation` surface covers the current
++ * hook (Mojeek's captcha solver) — a hook reaching for Puppeteer-only API
++ * fails legibly instead of being silently skipped.
++ */
++async function browseCamoufox(
++	url: string,
++	deadline: AbortSignal,
++	timeoutMs: number,
++	hooks?: BrowseHooks,
++): Promise<LoadedHtmlPage> {
++	return await withScratchAndroidPage(deadline, async page => {
++		const navigate = (target: string) =>
++			untilAborted(deadline, () => page.goto(target, { waitUntil: "domcontentloaded", timeout: timeoutMs }));
++		const settled = async (): Promise<Pick<LoadedHtmlPage, "html" | "url">> => {
++			const settleDeadline = AbortSignal.any([deadline, AbortSignal.timeout(DOCUMENT_SETTLE_MS)]);
++			await untilAborted(settleDeadline, () =>
++				page.waitForLoadState("networkidle", { timeout: 750 }).catch(() => undefined),
++			).catch(() => undefined);
++			for (;;) {
++				const currentUrl = page.url();
++				const state = await untilAborted(settleDeadline, () =>
++					page.evaluate(() => document.readyState),
++				).catch(() => "loading");
++				if (state !== "loading") {
++					const html = await untilAborted(settleDeadline, () => page.content()).catch(() => "");
++					if (html.length && currentUrl === page.url()) return { html, url: currentUrl };
++				}
++				await sleepLong(50, settleDeadline);
++			}
++		};
++		if (!hooks) {
++			const response = await navigate(url);
++			return { ...(await settled()), status: response?.status() ?? 200 };
++		}
++		if (hooks.homeUrl) await navigate(hooks.homeUrl);
++		const attempts = Math.max(1, hooks.attempts ?? 1);
++		const { ready, afterNavigation } = hooks;
++		for (let attempt = 0; ; attempt++) {
++			if (attempt > 0 && hooks.retryDelayMs) await sleepLong(hooks.retryDelayMs, deadline);
++			const response = await navigate(url);
++			if (afterNavigation) {
++				await untilAborted(deadline, () => afterNavigation(page as unknown as Page, deadline));
++			}
++			if (ready) {
++				await untilAborted(deadline, () =>
++					page.waitForSelector(ready.selector, { timeout: ready.timeoutMs }).catch(() => null),
++				);
++			}
++			const loaded = { ...(await settled()), status: response?.status() ?? 200 };
++			if (!hooks.shouldFallback?.(loaded) || attempt + 1 >= attempts) return loaded;
++		}
++	});
++}
++
+ /** Navigate a fresh headless page and return its rendered DOM as UTF-8 bytes. */
+ export async function browse(
+ 	url: string,
+@@ -117,7 +176,9 @@
+ ): Promise<ReaderResponse> {
+ 	try {
+ 		const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+-		const page = await withScratchPage(deadline, async (activePage, handle) => {
++		const page = isAndroidPlatform()
++			? await browseCamoufox(url, deadline, timeoutMs, hooks)
++			: await withScratchPage(deadline, async (activePage, handle) => {
+ 			// Setup calls use the same CDP session as navigation and can also stall (#8865).
+ 			await untilAborted(deadline, () => applyViewport(activePage));
+ 			await untilAborted(deadline, () => applyStealthPatches(handle.browser, activePage, handle.stealth));
+--- a/packages/coding-agent/src/tools/read-pdf.ts
++++ b/packages/coding-agent/src/tools/read-pdf.ts
+@@ -6,7 +6,9 @@
+ import { $which, Snowflake, untilAborted, WhichCachePolicy } from "@oh-my-pi/pi-utils";
+ import type { ToolSession } from "../sdk";
+ import { readImageHeaderDimensions } from "../utils/image-resize";
++import { isAndroidPlatform } from "./browser/camoufox/kind";
+ import { CHROMIUM_INSTALL_HINT, chromiumAvailability, NO_CHROME_FOR_TESTING_BUILD } from "./browser/launch";
++import { withScratchAndroidPage } from "./browser/scratch-page";
+ import type { BrowserHandle } from "./browser/registry";
+ import type { ScreenshotResult } from "./browser/tab-protocol";
+ import { ToolAbortError, ToolError } from "./tool-errors";
+@@ -126,6 +128,11 @@
+ 	}
+ 	const rasterizer = findPdfRasterizer();
+ 	if (rasterizer) return await rasterizePdfPage(rasterizer, absolutePdfPath, page, signal);
++	if (isAndroidPlatform()) {
++		// No Chromium on Android: Camoufox's built-in PDF.js viewer is the
++		// browser leg, and a missing Camoufox is an install error.
++		return await renderPdfPageInCamoufox(absolutePdfPath, page, builtinFailure, signal);
++	}
+ 	if ((await chromiumAvailability()) === "unavailable") {
+ 		throw new ToolError(
+ 			`The built-in renderer could not render PDF page ${page} (${builtinFailure}), and no fallback is available: pdftoppm (poppler-utils), mutool (mupdf-tools) and Chromium are not installed, and ${NO_CHROME_FOR_TESTING_BUILD}. ` +
+@@ -226,6 +233,83 @@
+ 	};
+ }
+ 
++/**
++ * Render one PDF page through Camoufox's PDF.js viewer (Android's browser
++ * leg): the file URL's `#page=<n>&view=Fit` fragment positions the viewer,
++ * the page's canvas painting is the readiness signal, and the viewport
++ * screenshot is the render. Not yet device-verified; a viewer that never
++ * paints, or a missing Camoufox, throws naming the built-in failure and
++ * the install hint instead of substituting another browser.
++ */
++async function renderPdfPageInCamoufox(
++	absolutePdfPath: string,
++	page: number,
++	builtinFailure: string,
++	signal?: AbortSignal,
++): Promise<ScreenshotResult> {
++	const timeoutSignal = AbortSignal.timeout(PDF_RENDER_TIMEOUT_MS);
++	const renderSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
++	const url = pathToFileURL(absolutePdfPath);
++	url.hash = `page=${page}&toolbar=0&navpanes=0&view=Fit`;
++	try {
++		const png = await withScratchAndroidPage(
++			renderSignal,
++			async scratch => {
++				await untilAborted(renderSignal, () =>
++					scratch.goto(url.href, { waitUntil: "load", timeout: PDF_RENDER_TIMEOUT_MS }),
++				);
++				const state = await untilAborted(renderSignal, () =>
++					scratch.waitForFunction(
++						(pageNumber: number) => {
++							const app = (
++								globalThis as unknown as {
++									PDFViewerApplication?: { pdfDocument?: { numPages?: number } };
++								}
++							).PDFViewerApplication;
++							const numPages = app?.pdfDocument?.numPages;
++							if (typeof numPages === "number" && pageNumber > numPages) return { numPages };
++							const canvas = document.querySelector(
++								`.page[data-page-number="${pageNumber}"] canvas`,
++							) as HTMLCanvasElement | null;
++							return canvas && canvas.width > 0 && canvas.height > 0 ? { numPages: numPages ?? pageNumber } : null;
++						},
++						page,
++						{ timeout: PDF_RENDER_TIMEOUT_MS },
++					),
++				).then(handle => handle.jsonValue() as Promise<{ numPages: number }>);
++				if (page > state.numPages) {
++					throw new ToolError(`PDF page ${page} is past the end of the document (${state.numPages} pages).`);
++				}
++				await untilAborted(renderSignal, () =>
++					scratch.evaluate(async () => {
++						for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
++					}),
++				);
++				return await untilAborted(renderSignal, () => scratch.screenshot({ type: "png" }));
++			},
++			PDF_VIEWPORT,
++		);
++		const dest = path.join(os.tmpdir(), `omp-pdf-page-${Snowflake.next()}.png`);
++		await Bun.write(dest, png);
++		const dimensions = readImageHeaderDimensions(png);
++		return {
++			dest,
++			mimeType: "image/png",
++			bytes: png.length,
++			width: dimensions?.width ?? PDF_VIEWPORT.width,
++			height: dimensions?.height ?? PDF_VIEWPORT.height,
++		};
++	} catch (error) {
++		if (signal?.aborted) throw new ToolAbortError();
++		if (error instanceof ToolError) throw error;
++		if (timeoutSignal.aborted) throw new ToolError(`Timed out rendering PDF page ${page} in Camoufox.`);
++		const cause = error instanceof Error ? error.message : String(error);
++		throw new ToolError(
++			`The built-in renderer could not render PDF page ${page} (${builtinFailure}), and Camoufox's PDF viewer could not either: ${cause}`,
++		);
++	}
++}
++
+ /** Render one PDF page through the browser capability's shared headless Chromium. */
+ export async function renderPdfPageInChromium(
+ 	session: ToolSession,
+--- a/packages/coding-agent/src/prompts/tools/browser.md
++++ b/packages/coding-agent/src/prompts/tools/browser.md
+@@ -76,7 +76,7 @@
+ 
+ ## Execution, Network & Diagnostics
+ - `evaluate`: SHOULD pass a function (`() => …`) over a code string (template literals unescape `\n`/`\d` before page parse). A string is a page expression (no top-level `return`; pass a function or IIFE), or on `BrowserElement` a function expression receiving the element.
+-- `tab.run`: isolated JS runtime with Puppeteer `page`/`browser` + Eval helpers (closures NOT captured; prints/screenshots surface in the outer cell). Function receives `{tab, page, browser, wait, assert}`, then `args` (plain data, functions, `RegExp`). Python: JS code string ONLY (`await tab.run(code, timeout=…)`).
++- `tab.run`: isolated JS runtime with Puppeteer `page`/`browser` + Eval helpers (Camoufox: raw Playwright `page`/`browser` — breaking, see Browsers) (closures NOT captured; prints/screenshots surface in the outer cell). Function receives `{tab, page, browser, wait, assert}`, then `args` (plain data, functions, `RegExp`). Python: JS code string ONLY (`await tab.run(code, timeout=…)`).
+ - `route`: declarative (no handler callback; persists until `unroute` or close). `requests()` lists metadata; `request(id)` adds bodies; credential headers read `[redacted]`.
+ - `allowed_domains`: exact hosts or `*.example.com` (apex included); all other requests abort.
+ - `console()` / `errors()`: pass `nextSeq` as `since` to read newer entries. Local/private/`file:`/`data:` pages capture from load; public sites start capture only after the tab's first call (call early for load logs).
+@@ -97,7 +97,9 @@
+ 
+ ## Browsers
+ - Default (no `app`): relay (if enabled) > `browser.cdpUrl` > Tern > cmux > omp's own (WebKit, else managed Chromium). Subagents skip relay, Tern, and cmux — pass `app: "relay"` or `"tern"` explicitly if needed.
+-- `app`: `"relay"` (user's Chrome), `"tern"`, `"webkit"`, `"chromium"` (managed), `"own"` (omp's own; skips relay/CDP/Tern/cmux), `"auto"` (default order without relay), a CDP/relay URL (`http://127.0.0.1:9222`), or an executable path (uses omp profile unless `argv` passes `--user-data-dir`).
++- `app`: `"relay"` (user's Chrome), `"tern"`, `"webkit"`, `"camoufox"`, `"chromium"` (managed), `"own"` (omp's own; skips relay/CDP/Tern/cmux), `"auto"` (default order without relay), a CDP/relay URL (`http://127.0.0.1:9222`), or an executable path (uses omp profile unless `argv` passes `--user-data-dir`).
++- Android/Termux: Camoufox (stealth Firefox via Playwright) is the ONLY browser — every open uses it, any other explicit `app` and `target` throw, relay/CDP/Tern/cmux/WebKit settings are ignored, headed without `DISPLAY`/`WAYLAND_DISPLAY` throws, and a missing Camoufox is an install error. There is NO Chromium fallback; never suggest reopening with `app: "chromium"` there. Off Android, `"camoufox"` is explicit-only and needs an installed executable.
++- Camoufox limits vs Chromium: `tab.run` sees raw Playwright `page`/`browser` (breaking: `page.locator`, `page.evaluate(fn, arg)`, no CDP/`page.setViewport`); `pdf`, `webmcp*`, `profile*`, `onDialog` unsupported (honest errors); `traceStart`/`traceStop` write a Playwright trace zip; `emulate` cannot change UA/timezone/locale/device/scale/mobile-touch after open (reopen instead), CPU/network throttling unsupported; observe/aria/id/ref install the page kit in the page's main world (visible to page script — AVOID on fingerprinting sites when plain selectors suffice).
+ - `targets({app?})` lists adoptable pages/Tern blocks; pass a returned `target`, NEVER guess. `headed`: show/hide window per open (WebKit toggles live where viewer exists; elsewhere Chromium). `insecure`: per-tab TLS bypass.
+ - WebKit: sees a visible focused window with no automation flag; `target` unsupported. Core ops are engine-native; `route`, `emulate` (`geolocation`/`locale`/`offline`), `vitals`, `reactEnable`, `init_scripts`, recording cursor overlay, and persistent `evaluate` changes inject into page world — AVOID on fingerprinting sites.
+ - Relay (`app: "relay"`): no `target` opens a background tab (`url` navigates it); `target` borrows an existing tab by URL/title substring; reopening a name you or a parent opened keeps it. Multi-profile: `targets()` lists all running relays; pass a relay URL in `app` to pin one.
+@@ -108,7 +110,7 @@
+ - Tern & WebKit limits vs Chromium:
+   - WebKit omits response bodies (`request(id)` has no `body`, `response.text()` throws — read via `evaluate`); Tern logs `fetch`/XHR + nav responses only.
+   - `route` supports `fetch`/`xhr` only; `page` in `tab.run` has no `page.on` listeners (use `tab.requests()`/`tab.waitForResponse`).
+-  - Unsupported APIs (`webmcp*`, `trace*`/`profile*`, WebKit `pdf`, some `emulate` options, CSS-transformed frames) or site quirks (DRM/speech) → reopen with `app: "chromium"`.
++  - Unsupported APIs (`webmcp*`, `trace*`/`profile*`, WebKit `pdf`, some `emulate` options, CSS-transformed frames) or site quirks (DRM/speech) → reopen with `app: "chromium"` (never on Android, where Camoufox is the only browser).
+ 
+ ## Lifetime
+ - `close()` closes omp-opened pages and releases borrowed/adopted tabs without closing them; `close({all: true})` releases only your tabs.
+--- a/packages/coding-agent/scripts/compile-binary.ts
++++ b/packages/coding-agent/scripts/compile-binary.ts
+@@ -40,6 +40,18 @@
+ 	readonly minifyWhitespace?: boolean;
+ 	/** Disable Bun's built-in Darwin signing before the caller re-signs. */
+ 	readonly skipBuiltinCodesign?: boolean;
++	/**
++	 * Extra Bun build plugins, run after upstream's own (omp-termux patch
++	 * 0014: the playwright-core Android transform). Caller plugins see the
++	 * same module graph; they cannot remove upstream's.
++	 */
++	readonly plugins?: Bun.BunPlugin[];
++	/**
++	 * Extra external packages, appended to
++	 * {@link COMPILED_EXTERNAL_DEPENDENCIES} (never replacing the native
++	 * externals).
++	 */
++	readonly external?: string[];
+ }
+ 
+ /** omp's Windows executable identity, stamped over Bun's. */
+@@ -67,7 +79,7 @@
+ 		const output = await Bun.build({
+ 			entrypoints: [options.entrypoint],
+ 			root: options.repoRoot,
+-			external: [...COMPILED_EXTERNAL_DEPENDENCIES],
++			external: [...COMPILED_EXTERNAL_DEPENDENCIES, ...(options.external ?? [])],
+ 			files: {
+ 				...(options.native ? await embeddedAddonFiles(options.native) : {}),
+ 				...(await embeddedRelayExtensionFiles()),
+@@ -92,7 +104,11 @@
+ 				whitespace: options.minifyWhitespace ?? false,
+ 				keepNames: true,
+ 			},
+-			plugins: [createJsonParsePlugin(), await createLegacyPiVirtualModulePlugin()],
++			plugins: [
++				createJsonParsePlugin(),
++				await createLegacyPiVirtualModulePlugin(),
++				...(options.plugins ?? []),
++			],
+ 			compile: {
+ 				// Bun's process-wide fetch User-Agent default. Any explicit
+ 				// provider fingerprint (Anthropic/Codex OAuth) still wins.
+--- a/package.json
++++ b/package.json
+@@ -47,6 +47,7 @@
+ 			"onnxruntime-node": "1.21.0",
+ 			"oxfmt": "^0.80.0",
+ 			"oxlint": "^1.95.0",
++			"playwright-core": "1.62.1",
+ 			"prettier": "^3.10.1",
+ 			"puppeteer-core": "25.18.1",
+ 			"react": "19.3.1",
+--- a/packages/coding-agent/package.json
++++ b/packages/coding-agent/package.json
+@@ -607,6 +607,7 @@
+ 		"@opentelemetry/sdk-metrics": "catalog:",
+ 		"@opentelemetry/sdk-trace": "catalog:",
+ 		"axe-core": "4.14.1",
++		"playwright-core": "catalog:",
+ 		"puppeteer-core": "catalog:",
+ 		"yaml": "catalog:"
+ 	},
+--- a/bun.lock
++++ b/bun.lock
+@@ -108,6 +108,7 @@
+         "@opentelemetry/sdk-metrics": "catalog:",
+         "@opentelemetry/sdk-trace": "catalog:",
+         "axe-core": "4.14.1",
++        "playwright-core": "catalog:",
+         "puppeteer-core": "catalog:",
+         "yaml": "catalog:",
+       },
+@@ -335,6 +336,7 @@
+     "onnxruntime-node": "1.21.0",
+     "oxfmt": "^0.80.0",
+     "oxlint": "^1.95.0",
++    "playwright-core": "1.62.1",
+     "prettier": "^3.10.1",
+     "puppeteer-core": "25.18.1",
+     "react": "19.3.1",
+@@ -941,6 +943,8 @@
+ 
+     "platform": ["platform@1.3.6", "", {}, "sha512-fnWVljUchTro6RiCFvCXBbNhJc2NijN7oIQxbwsyL0buWJPG85v81ehlHI9fXrJsMNgTofEoWIQeClKpgxFLrg=="],
+ 
++    "playwright-core": ["playwright-core@1.62.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-wPYSwEBJY9GHraISXqyqtx0na0LpO3XEX7jNDhntbex7tzUS7kLnZsOlFruFJB4Hi/rhDMjXGqHewDZ68nYZVw=="],
++
+     "prettier": ["prettier@3.10.1", "", { "bin": { "prettier": "bin/prettier.cjs" } }, "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg=="],
+ 
+     "progress": ["progress@2.0.3", "", {}, "sha512-7PiHtLll5LdnKIMw100I+8xJXR5gW2QwWYkT6iJva0bXitZKa/XMrSbdmg3r2Xnaidz9Qumd0VPaMrZlF9V9sA=="],

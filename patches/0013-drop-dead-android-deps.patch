@@ -1,14 +1,16 @@
 diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
+index 32c806b..d45654f 100644
 --- a/crates/natives/Cargo.toml
 +++ b/crates/natives/Cargo.toml
-@@ -64,7 +64,6 @@ stencil-svg.workspace = true
+@@ -63,7 +63,6 @@ stencil-path.workspace = true
+ stencil-svg.workspace = true
  omp-vcs.workspace = true
  flume.workspace = true
 -omp-ast = { workspace = true, features = ["wasm"] }
  omp-builtins.workspace = true
  omp-edit.workspace = true
  omp-xfs.workspace = true
-@@ -72,7 +71,6 @@ omp-iso.workspace = true
+@@ -71,7 +70,6 @@ omp-iso.workspace = true
  omp-predict.workspace = true
  omp-shell.workspace = true
  omp-vfs.workspace = true
@@ -16,8 +18,9 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
  ptts.workspace = true
  prost.workspace = true
  rayon.workspace = true
-@@ -83,6 +81,18 @@ xxhash-rust.workspace = true
- zstd.workspace = true
+@@ -86,6 +84,17 @@ zstd.workspace = true
+ # the JS termux-clipboard-* path instead (see clipboard_android.rs).
+ stencil-clipboard.workspace = true
  
 +# Dead on Android/Termux (patch 0013): omp-voice has no Android audio
 +# backend and omp-ast's wasm grammars (wasmtime/cranelift) are unavailable
@@ -34,6 +37,7 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
  # Pure-Rust zstd decoder: zstd-sys's C archive is not linkable on wasm here.
  ruzstd = "0.9"
 diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
+index 5684c19..7a6efcd 100644
 --- a/crates/natives/src/audio.rs
 +++ b/crates/natives/src/audio.rs
 @@ -12,12 +12,101 @@ use napi::{
@@ -148,6 +152,7 @@ diff --git a/crates/natives/src/audio.rs b/crates/natives/src/audio.rs
  			.map(|devices| devices.into_iter().map(AudioDevice::from).collect())
  			.map_err(Error::from_reason)
 diff --git a/crates/natives/src/desktop/feature_caps.rs b/crates/natives/src/desktop/feature_caps.rs
+index 7042d73..c7c3c39 100644
 --- a/crates/natives/src/desktop/feature_caps.rs
 +++ b/crates/natives/src/desktop/feature_caps.rs
 @@ -73,7 +73,7 @@ impl Worker {
@@ -160,9 +165,10 @@ diff --git a/crates/natives/src/desktop/feature_caps.rs b/crates/natives/src/des
  		let system_audio = system_audio && super::system_audio::macos_unavailable().is_none();
  		Ok(DesktopFeatureCapabilities {
 diff --git a/crates/natives/src/desktop/mod.rs b/crates/natives/src/desktop/mod.rs
+index c5a67c1..b32cf98 100644
 --- a/crates/natives/src/desktop/mod.rs
 +++ b/crates/natives/src/desktop/mod.rs
-@@ -2795,7 +2795,10 @@ struct Lifecycle {
+@@ -2834,7 +2834,10 @@ struct Lifecycle {
  }
  struct SessionCore {
  	viewer_grant:      Arc<viewer::ViewerGrant>,
@@ -174,6 +180,7 @@ diff --git a/crates/natives/src/desktop/mod.rs b/crates/natives/src/desktop/mod.
  	lifecycle:         Mutex<Lifecycle>,
  	capabilities:      Arc<Mutex<Option<DesktopCapabilities>>>,
 diff --git a/crates/natives/src/desktop/system_audio.rs b/crates/natives/src/desktop/system_audio.rs
+index a512356..0776d51 100644
 --- a/crates/natives/src/desktop/system_audio.rs
 +++ b/crates/natives/src/desktop/system_audio.rs
 @@ -11,6 +11,51 @@ use napi_derive::napi;
@@ -238,6 +245,7 @@ diff --git a/crates/natives/src/desktop/system_audio.rs b/crates/natives/src/des
  
  	/// Record the system render mix in memory. The buffer is a complete stereo
 diff --git a/crates/natives/src/grammars.rs b/crates/natives/src/grammars.rs
+index 97ddce7..4ee3803 100644
 --- a/crates/natives/src/grammars.rs
 +++ b/crates/natives/src/grammars.rs
 @@ -48,6 +48,12 @@ pub fn set_grammar_dir(dir: String) {
@@ -254,6 +262,7 @@ diff --git a/crates/natives/src/grammars.rs b/crates/natives/src/grammars.rs
  		.lang
  		.as_deref()
 diff --git a/crates/natives/src/live.rs b/crates/natives/src/live.rs
+index 010203c..b6c3a6e 100644
 --- a/crates/natives/src/live.rs
 +++ b/crates/natives/src/live.rs
 @@ -13,10 +13,179 @@ use napi::{
@@ -446,14 +455,10 @@ diff --git a/crates/natives/src/live.rs b/crates/natives/src/live.rs
  		let count = |value: u64| value as f64;
  		Self {
 diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
+index b27db6e..8acb62f 100644
 --- a/crates/natives/src/pdf/render.rs
 +++ b/crates/natives/src/pdf/render.rs
-@@ -1,10 +1,12 @@
- //! Headless page rasterization using the same PDF interpreter as text
- //! extraction.
- 
- use napi::{
- 	Env, JsValue,
+@@ -6,12 +6,15 @@ use napi::{
  	bindgen_prelude::{JsObjectValue, Uint8Array},
  };
  use napi_derive::napi;
@@ -461,7 +466,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  use stencil_pdf::{DocumentOptions, PdfError, ViewportParams, get_document};
 +#[cfg(not(target_os = "android"))]
  use tiny_skia::Pixmap;
-@@ -20,6 +21,7 @@ use napi_derive::napi;
+ 
  use crate::task;
  
  /// Longest accepted output side; bounds the render surface at 8192² pixels.
@@ -469,7 +474,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  const MAX_LONG_SIDE_PX: u32 = 8192;
  
  /// One rendered PDF page.
-@@ -43,8 +45,10 @@ pub struct RenderError {
+@@ -35,8 +38,10 @@ pub struct RenderError {
  }
  
  /// The requested page does not exist in the document.
@@ -480,7 +485,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  const ERR_PDF_LOAD: &str = "ERR_PDF_LOAD";
  /// The page loaded but could not be rendered or encoded.
  const ERR_PDF_RENDER: &str = "ERR_PDF_RENDER";
-@@ -89,6 +93,18 @@ pub fn render_pdf_page(path: String, page: u32, long_side_px: u32) -> Promise<Pd
+@@ -81,6 +86,18 @@ pub fn render_pdf_page(path: String, page: u32, long_side_px: u32) -> Promise<Pd
  }
  
  fn render_page(data: Vec<u8>, page: u32, long_side_px: u32) -> Result<PdfPageImage, RenderError> {
@@ -499,7 +504,8 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  	if !(1..=MAX_LONG_SIDE_PX).contains(&long_side_px) {
  		return Err(RenderError::new(
  			ERR_PDF_RENDER,
-@@ -131,8 +147,9 @@ fn render_page(data: Vec<u8>, page: u32, long_side_px: u32) -> Result<PdfPageIma
+@@ -130,9 +147,10 @@ fn render_page(data: Vec<u8>, page: u32, long_side_px: u32) -> Result<PdfPageIma
+ 		RenderError::new(ERR_PDF_RENDER, format!("Cannot encode PDF page {page} as PNG: {error}"))
  	})?;
  	Ok(PdfPageImage { png: Uint8Array::from(png), width, height, page_count })
 +	}
@@ -511,6 +517,7 @@ diff --git a/crates/natives/src/pdf/render.rs b/crates/natives/src/pdf/render.rs
  	use super::*;
  	use crate::pdf::tests::pdf_fixture;
 diff --git a/packages/coding-agent/scripts/compile-binary.ts b/packages/coding-agent/scripts/compile-binary.ts
+index 8ddba18..4c41757 100644
 --- a/packages/coding-agent/scripts/compile-binary.ts
 +++ b/packages/coding-agent/scripts/compile-binary.ts
 @@ -36,6 +36,8 @@ export interface CodingAgentCompileOptions {

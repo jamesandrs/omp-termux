@@ -1,14 +1,17 @@
 diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
+index c8d9369..32c806b 100644
 --- a/crates/natives/Cargo.toml
 +++ b/crates/natives/Cargo.toml
-@@ -50,7 +50,6 @@ async-trait.workspace = true
+@@ -50,7 +50,6 @@ anyhow.workspace = true
+ async-trait.workspace = true
  bytemuck.workspace = true
  image.workspace = true
 -stencil-clipboard.workspace = true
  stencil-image.workspace = true
  grep-matcher.workspace = true
  # Already in the graph via omp-builtins; git-ignore rules for the shell's file change reports.
-@@ -83,5 +82,10 @@ xxhash-rust.workspace = true
+@@ -82,6 +81,11 @@ tokenizers.workspace = true
+ xxhash-rust.workspace = true
  zstd.workspace = true
  
 +[target.'cfg(all(not(target_family = "wasm"), not(target_os = "android")))'.dependencies]
@@ -20,6 +23,7 @@ diff --git a/crates/natives/Cargo.toml b/crates/natives/Cargo.toml
  # Pure-Rust zstd decoder: zstd-sys's C archive is not linkable on wasm here.
  ruzstd = "0.9"
 diff --git a/crates/natives/src/clipboard.rs b/crates/natives/src/clipboard.rs
+index 4e41c21..f0db891 100644
 --- a/crates/natives/src/clipboard.rs
 +++ b/crates/natives/src/clipboard.rs
 @@ -1,3 +1,5 @@
@@ -30,10 +34,10 @@ diff --git a/crates/natives/src/clipboard.rs b/crates/natives/src/clipboard.rs
  //! scheduling belong at the JavaScript boundary.
 diff --git a/crates/natives/src/clipboard_android.rs b/crates/natives/src/clipboard_android.rs
 new file mode 100644
-index 0000000..e9ac98d
+index 0000000..affa709
 --- /dev/null
 +++ b/crates/natives/src/clipboard_android.rs
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,50 @@
 +//! Clipboard on Android/Termux: stencil-clipboard has no Android backend, so the
 +//! native entry points report unavailable and the JS layer falls back to
 +//! `termux-clipboard-set` / `termux-clipboard-get` (Termux:API).
@@ -85,9 +89,11 @@ index 0000000..e9ac98d
 +	task::blocking("clipboard.read_image", (), move |_| unavailable())
 +}
 diff --git a/crates/natives/src/lib.rs b/crates/natives/src/lib.rs
+index 8cb46ab..b6cd11c 100644
 --- a/crates/natives/src/lib.rs
 +++ b/crates/natives/src/lib.rs
-@@ -39,6 +39,9 @@ pub mod block;
+@@ -38,7 +38,10 @@ pub mod block;
+ mod bundled_libc;
  #[cfg(not(target_family = "wasm"))]
  pub mod chromium;
 -#[cfg(not(target_family = "wasm"))]

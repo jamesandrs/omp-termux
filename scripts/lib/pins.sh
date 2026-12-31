@@ -7,9 +7,9 @@
 
 # oh-my-pi upstream can1357/oh-my-pi. The daily scheduled workflow bumps
 # OMP_VERSION/OMP_COMMIT automatically when upstream publishes a release.
-OMP_VERSION="${OMP_VERSION:-19.9.0}"
+OMP_VERSION="${OMP_VERSION:-19.9.1}"
 OMP_REPO="${OMP_REPO:-https://github.com/can1357/oh-my-pi.git}"
-OMP_COMMIT="${OMP_COMMIT:-b07ddb6ca52430f54152e66b4212a3b8d524171b}"
+OMP_COMMIT="${OMP_COMMIT:-a1f4b2567db4f911da9f62486a7c2030d35055d2}"
 
 # Bun: host compiler and Android runtime template MUST be the same version —
 # Bun.build emits bytecode for the host version and embeds it into the

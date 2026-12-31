@@ -1,154 +1,222 @@
-diff --git a/packages/coding-agent/src/tools/browser/camoufox/kind.ts b/packages/coding-agent/src/tools/browser/camoufox/kind.ts
-new file mode 100644
---- /dev/null
-+++ b/packages/coding-agent/src/tools/browser/camoufox/kind.ts
-@@ -0,0 +1,144 @@
-+/**
-+ * Camoufox mode: omp's browser on Android/Termux, where no Chromium build
-+ * exists. Camoufox (a stealth Firefox fork, bd-loser/camoufox-termux on
-+ * Termux) is driven through Playwright-core's Firefox/Juggler protocol
-+ * (`host.ts`, `tab.ts`); playwright-core is pinned exactly (1.62.1) because
-+ * Camoufox's Juggler peer range is `<1.63`.
-+ *
-+ * On Android this is the only browser: selection never falls back to
-+ * Chromium, the relay, Tern, cmux or WebKit (see `../select-kind.ts`), and a
-+ * missing Camoufox is an install error, not a silent substitute. Off
-+ * Android the backend is available only when explicitly selected
-+ * (`app: "camoufox"`) and a Camoufox executable is installed.
-+ */
-+import * as fs from "node:fs";
-+import * as path from "node:path";
-+import { expandTilde, parseFlag } from "@oh-my-pi/pi-utils";
-+import { ToolError } from "../../tool-errors";
+diff --git a/bun.lock b/bun.lock
+index e581704..e8c6bc7 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -108,6 +108,7 @@
+         "@opentelemetry/sdk-metrics": "catalog:",
+         "@opentelemetry/sdk-trace": "catalog:",
+         "axe-core": "4.14.1",
++        "playwright-core": "catalog:",
+         "puppeteer-core": "catalog:",
+         "yaml": "catalog:",
+       },
+@@ -346,6 +347,7 @@
+     "onnxruntime-node": "1.21.0",
+     "oxfmt": "^0.80.0",
+     "oxlint": "^1.95.0",
++    "playwright-core": "1.62.1",
+     "prettier": "^3.10.1",
+     "puppeteer-core": "25.18.1",
+     "react": "19.3.1",
+@@ -954,6 +956,8 @@
+ 
+     "platform": ["platform@1.3.6", "", {}, "sha512-fnWVljUchTro6RiCFvCXBbNhJc2NijN7oIQxbwsyL0buWJPG85v81ehlHI9fXrJsMNgTofEoWIQeClKpgxFLrg=="],
+ 
++    "playwright-core": ["playwright-core@1.62.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-wPYSwEBJY9GHraISXqyqtx0na0LpO3XEX7jNDhntbex7tzUS7kLnZsOlFruFJB4Hi/rhDMjXGqHewDZ68nYZVw=="],
 +
-+/** Browser kind selecting the Camoufox (Firefox/Juggler) backend. */
-+export interface CamoufoxKind {
-+	kind: "camoufox";
-+	/** Absolute path of the Camoufox executable (`camoufox-bin`). */
-+	path: string;
-+	/** Launch without a window. Headed needs a display (`DISPLAY`/`WAYLAND_DISPLAY`); selection refuses it without one on Android. */
-+	headless: boolean;
-+	/** Ignore invalid HTTPS certificates for tabs of this browser (per-context in Playwright). */
-+	insecure?: boolean;
-+}
-+
-+/** Inputs of {@link resolveCamoufoxKind}. */
-+export interface ResolveCamoufoxKindOptions {
-+	/** `browser.camoufox` setting (default true); `PI_BROWSER_CAMOUFOX=0|1` overrides it. */
-+	settingEnabled?: boolean;
-+	/** `browser.camoufoxPath` setting: the Camoufox executable, or a directory holding `camoufox-bin`. */
-+	settingPath?: string;
-+	/** Window mode for the kind; default headless. */
-+	headless?: boolean;
-+	/** Per-open TLS bypass (`insecure` on the tool call). */
-+	insecure?: boolean;
-+}
-+
-+/** How to get a Camoufox omp can drive, named in every missing-browser error on Android. */
-+export const CAMOUFOX_INSTALL_HINT =
-+	"Install Camoufox for Termux (bd-loser/camoufox-termux) so its executable is at " +
-+	"$PREFIX/opt/camoufox/camoufox-bin, or point PI_BROWSER_CAMOUFOX_PATH / the browser.camoufoxPath " +
-+	"setting at an installed camoufox-bin. There is no Chromium fallback on Android.";
-+
-+/** Camoufox cannot run here (not installed, disabled, or failed to launch). Never a fallback signal on Android. */
-+export class CamoufoxUnavailableError extends ToolError {}
-+
-+/** Whether this process runs on Android (Termux): the platform whose only browser is Camoufox. */
-+export function isAndroidPlatform(platform: NodeJS.Platform = process.platform): boolean {
-+	return platform === "android";
-+}
-+
-+/**
-+ * Where Camoufox lives when nothing names it: `$PREFIX/opt/camoufox/camoufox-bin`
-+ * under Termux (`PREFIX` from the environment, else the stock Termux prefix on
-+ * Android); off Android there is no default location, so an explicit path is
-+ * required and this returns the Termux-shaped path only as a label for errors
-+ * when `PREFIX` is set.
-+ */
-+export function defaultCamoufoxPath(
-+	env: Record<string, string | undefined> = process.env,
-+	platform: NodeJS.Platform = process.platform,
-+): string {
-+	const prefix = env.PREFIX?.trim() || (platform === "android" ? "/data/data/com.termux/files/usr" : "");
-+	return prefix ? path.join(prefix, "opt", "camoufox", "camoufox-bin") : "camoufox-bin";
-+}
-+
-+/**
-+ * The executable `location` names, or null when there is none to run: a
-+ * directory holds it as `camoufox-bin` (or `camoufox`); a file is the
-+ * executable itself, whatever it is called.
-+ */
-+export function camoufoxExecutableAt(location: string): string | null {
-+	const resolved = path.resolve(expandTilde(location));
-+	try {
-+		let candidate = resolved;
-+		if (fs.statSync(resolved).isDirectory()) {
-+			candidate = path.join(resolved, "camoufox-bin");
-+			if (!fs.existsSync(candidate)) candidate = path.join(resolved, "camoufox");
-+		}
-+		if (!fs.statSync(candidate).isFile()) return null;
-+		fs.accessSync(candidate, fs.constants.X_OK);
-+		return candidate;
-+	} catch {
-+		return null;
+     "prettier": ["prettier@3.10.1", "", { "bin": { "prettier": "bin/prettier.cjs" } }, "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg=="],
+ 
+     "progress": ["progress@2.0.3", "", {}, "sha512-7PiHtLll5LdnKIMw100I+8xJXR5gW2QwWYkT6iJva0bXitZKa/XMrSbdmg3r2Xnaidz9Qumd0VPaMrZlF9V9sA=="],
+diff --git a/package.json b/package.json
+index 2f40a70..109b781 100644
+--- a/package.json
++++ b/package.json
+@@ -47,6 +47,7 @@
+ 			"onnxruntime-node": "1.21.0",
+ 			"oxfmt": "^0.80.0",
+ 			"oxlint": "^1.95.0",
++			"playwright-core": "1.62.1",
+ 			"prettier": "^3.10.1",
+ 			"puppeteer-core": "25.18.1",
+ 			"react": "19.3.1",
+diff --git a/packages/coding-agent/package.json b/packages/coding-agent/package.json
+index 2672ee4..cac1a0f 100644
+--- a/packages/coding-agent/package.json
++++ b/packages/coding-agent/package.json
+@@ -607,6 +607,7 @@
+ 		"@opentelemetry/sdk-metrics": "catalog:",
+ 		"@opentelemetry/sdk-trace": "catalog:",
+ 		"axe-core": "4.14.1",
++		"playwright-core": "catalog:",
+ 		"puppeteer-core": "catalog:",
+ 		"yaml": "catalog:"
+ 	},
+diff --git a/packages/coding-agent/scripts/compile-binary.ts b/packages/coding-agent/scripts/compile-binary.ts
+index 4c41757..edb0a3e 100644
+--- a/packages/coding-agent/scripts/compile-binary.ts
++++ b/packages/coding-agent/scripts/compile-binary.ts
+@@ -40,6 +40,18 @@ export interface CodingAgentCompileOptions {
+ 	readonly minifyWhitespace?: boolean;
+ 	/** Disable Bun's built-in Darwin signing before the caller re-signs. */
+ 	readonly skipBuiltinCodesign?: boolean;
++	/**
++	 * Extra Bun build plugins, run after upstream's own (omp-termux patch
++	 * 0014: the playwright-core Android transform). Caller plugins see the
++	 * same module graph; they cannot remove upstream's.
++	 */
++	readonly plugins?: Bun.BunPlugin[];
++	/**
++	 * Extra external packages, appended to
++	 * {@link COMPILED_EXTERNAL_DEPENDENCIES} (never replacing the native
++	 * externals).
++	 */
++	readonly external?: string[];
+ }
+ 
+ /** omp's Windows executable identity, stamped over Bun's. */
+@@ -67,7 +79,7 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
+ 		const output = await Bun.build({
+ 			entrypoints: [options.entrypoint],
+ 			root: options.repoRoot,
+-			external: [...COMPILED_EXTERNAL_DEPENDENCIES],
++			external: [...COMPILED_EXTERNAL_DEPENDENCIES, ...(options.external ?? [])],
+ 			files: {
+ 				...(options.native ? await embeddedAddonFiles(options.native) : {}),
+ 				...(await embeddedRelayExtensionFiles()),
+@@ -92,7 +104,11 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
+ 				whitespace: options.minifyWhitespace ?? false,
+ 				keepNames: true,
+ 			},
+-			plugins: [createJsonParsePlugin(), await createLegacyPiVirtualModulePlugin()],
++			plugins: [
++				createJsonParsePlugin(),
++				await createLegacyPiVirtualModulePlugin(),
++				...(options.plugins ?? []),
++			],
+ 			compile: {
+ 				// Bun's process-wide fetch User-Agent default. Any explicit
+ 				// provider fingerprint (Anthropic/Codex OAuth) still wins.
+diff --git a/packages/coding-agent/src/prompts/tools/browser.md b/packages/coding-agent/src/prompts/tools/browser.md
+index 9bcdfd8..035f4a8 100644
+--- a/packages/coding-agent/src/prompts/tools/browser.md
++++ b/packages/coding-agent/src/prompts/tools/browser.md
+@@ -76,7 +76,7 @@ selectors: CSS, or aria/… text/… xpath/… pierce/… label/… placeholder/
+ 
+ ## Execution, Network & Diagnostics
+ - `evaluate`: SHOULD pass a function (`() => …`) over a code string (template literals unescape `\n`/`\d` before page parse). A string is a page expression (no top-level `return`; pass a function or IIFE), or on `BrowserElement` a function expression receiving the element.
+-- `tab.run`: isolated JS runtime with Puppeteer `page`/`browser` + Eval helpers (closures NOT captured; prints/screenshots surface in the outer cell). Function receives `{tab, page, browser, wait, assert}`, then `args` (plain data, functions, `RegExp`). Python: JS code string ONLY (`await tab.run(code, timeout=…)`).
++- `tab.run`: isolated JS runtime with Puppeteer `page`/`browser` + Eval helpers (Camoufox: raw Playwright `page`/`browser` — breaking, see Browsers) (closures NOT captured; prints/screenshots surface in the outer cell). Function receives `{tab, page, browser, wait, assert}`, then `args` (plain data, functions, `RegExp`). Python: JS code string ONLY (`await tab.run(code, timeout=…)`).
+ - `route`: declarative (no handler callback; persists until `unroute` or close). `requests()` lists metadata; `request(id)` adds bodies; credential headers read `[redacted]`.
+ - `allowed_domains`: exact hosts or `*.example.com` (apex included); all other requests abort.
+ - `console()` / `errors()`: pass `nextSeq` as `since` to read newer entries. Local/private/`file:`/`data:` pages capture from load; public sites start capture only after the tab's first call (call early for load logs).
+@@ -97,7 +97,9 @@ selectors: CSS, or aria/… text/… xpath/… pierce/… label/… placeholder/
+ 
+ ## Browsers
+ - Default (no `app`): relay (if enabled) > `browser.cdpUrl` > Tern > cmux > omp's own (WebKit, else managed Chromium). Subagents skip relay, Tern, and cmux — pass `app: "relay"` or `"tern"` explicitly if needed.
+-- `app`: `"relay"` (user's Chrome), `"tern"`, `"webkit"`, `"chromium"` (managed), `"own"` (omp's own; skips relay/CDP/Tern/cmux), `"auto"` (default order without relay), a CDP/relay URL (`http://127.0.0.1:9222`), or an executable path (uses omp profile unless `argv` passes `--user-data-dir`).
++- `app`: `"relay"` (user's Chrome), `"tern"`, `"webkit"`, `"camoufox"`, `"chromium"` (managed), `"own"` (omp's own; skips relay/CDP/Tern/cmux), `"auto"` (default order without relay), a CDP/relay URL (`http://127.0.0.1:9222`), or an executable path (uses omp profile unless `argv` passes `--user-data-dir`).
++- Android/Termux: Camoufox (stealth Firefox via Playwright) is the ONLY browser — every open uses it, any other explicit `app` and `target` throw, relay/CDP/Tern/cmux/WebKit settings are ignored, headed without `DISPLAY`/`WAYLAND_DISPLAY` throws, and a missing Camoufox is an install error. There is NO Chromium fallback; never suggest reopening with `app: "chromium"` there. Off Android, `"camoufox"` is explicit-only and needs an installed executable.
++- Camoufox limits vs Chromium: `tab.run` sees raw Playwright `page`/`browser` (breaking: `page.locator`, `page.evaluate(fn, arg)`, no CDP/`page.setViewport`); `pdf`, `webmcp*`, `profile*`, `onDialog` unsupported (honest errors); `traceStart`/`traceStop` write a Playwright trace zip; `emulate` cannot change UA/timezone/locale/device/scale/mobile-touch after open (reopen instead), CPU/network throttling unsupported; observe/aria/id/ref install the page kit in the page's main world (visible to page script — AVOID on fingerprinting sites when plain selectors suffice).
+ - `targets({app?})` lists adoptable pages/Tern blocks; pass a returned `target`, NEVER guess. `headed`: show/hide window per open (WebKit toggles live where viewer exists; elsewhere Chromium). `insecure`: per-tab TLS bypass.
+ - WebKit: sees a visible focused window with no automation flag; `target` unsupported. Core ops are engine-native; `route`, `emulate` (`geolocation`/`locale`/`offline`), `vitals`, `reactEnable`, `init_scripts`, recording cursor overlay, and persistent `evaluate` changes inject into page world — AVOID on fingerprinting sites.
+ - Relay (`app: "relay"`): no `target` opens a background tab (`url` navigates it); `target` borrows an existing tab by URL/title substring; reopening a name you or a parent opened keeps it. Multi-profile: `targets()` lists all running relays; pass a relay URL in `app` to pin one.
+@@ -108,7 +110,7 @@ selectors: CSS, or aria/… text/… xpath/… pierce/… label/… placeholder/
+ - Tern & WebKit limits vs Chromium:
+   - WebKit omits response bodies (`request(id)` has no `body`, `response.text()` throws — read via `evaluate`); Tern logs `fetch`/XHR + nav responses only.
+   - `route` supports `fetch`/`xhr` only; `page` in `tab.run` has no `page.on` listeners (use `tab.requests()`/`tab.waitForResponse`).
+-  - Unsupported APIs (`webmcp*`, `trace*`/`profile*`, WebKit `pdf`, some `emulate` options, CSS-transformed frames) or site quirks (DRM/speech) → reopen with `app: "chromium"`.
++  - Unsupported APIs (`webmcp*`, `trace*`/`profile*`, WebKit `pdf`, some `emulate` options, CSS-transformed frames) or site quirks (DRM/speech) → reopen with `app: "chromium"` (never on Android, where Camoufox is the only browser).
+ 
+ ## Lifetime
+ - `close()` closes omp-opened pages and releases borrowed/adopted tabs without closing them; `close({all: true})` releases only your tabs.
+diff --git a/packages/coding-agent/src/tools/browser.ts b/packages/coding-agent/src/tools/browser.ts
+index 5104652..0a95c89 100644
+--- a/packages/coding-agent/src/tools/browser.ts
++++ b/packages/coding-agent/src/tools/browser.ts
+@@ -22,6 +22,7 @@ export * from "./browser/snapshot-plus";
+ export { isRelayOnly, type RelayKind, resolveRelayKind } from "./browser/relay/kind";
+ export { type TernKind, resolveTernKind } from "./browser/tern/kind";
+ export { resolveWebKitKind, type WebKitKind } from "./browser/webkit/kind";
++export { type CamoufoxKind, resolveCamoufoxKind } from "./browser/camoufox/kind";
+ export type { Observation, ObservationEntry } from "./browser/tab-protocol";
+ 
+ /**
+diff --git a/packages/coding-agent/src/tools/browser/actions.ts b/packages/coding-agent/src/tools/browser/actions.ts
+index be803f4..f775045 100644
+--- a/packages/coding-agent/src/tools/browser/actions.ts
++++ b/packages/coding-agent/src/tools/browser/actions.ts
+@@ -97,7 +97,7 @@ const browserSchema = type({
+ 	"name?": type("string").describe("tab id (default 'main')"),
+ 	"url?": type("string").describe("url to open"),
+ 	"app?": type("string").describe(
+-		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
++		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'camoufox' (Firefox fork; the only browser on Android, explicit-only elsewhere), 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium; Camoufox on Android), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn. On Android every other app value is refused: there is no Chromium fallback",
+ 	),
+ 	"argv?": type("string[]").describe("extra cli args when app is an executable path"),
+ 	"target?": type("string").describe(
+@@ -444,6 +444,14 @@ async function openBrowser(
+ 	) {
+ 		// Reopening a managed Chromium tab without `headed` keeps the window mode it opened in.
+ 		kind = existingKind;
++	} else if (
++		existingKind?.kind === "camoufox" &&
++		params.headed === undefined &&
++		(!params.insecure || existingKind.insecure) &&
++		resolved.kind === "camoufox"
++	) {
++		// Reopening a Camoufox tab without `headed` keeps the window mode it opened in.
++		kind = existingKind;
+ 	} else if (resolved.kind === "webkit" && autoWebKit && existing) {
+ 		// A tab that fell back to Chromium keeps it, as does one opened while the WebKit host was not installed.
+ 		const chromium = chromiumKind(params, session);
+@@ -498,7 +506,7 @@ async function openBrowser(
+ 			failures.push({ backend: "webkit", reason: chromiumOnly });
+ 			kind = chromiumKind(params, session);
+ 		}
+-		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : "Chromium";
++		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : kind.kind === "camoufox" ? "Camoufox" : "Chromium";
+ 		const notes = failures.map(failure =>
+ 			failure.backend === "tern"
+ 				? `Tern cannot show a browser here (${failure.reason}); opened ${opened} instead. Pass app: "own" to skip Tern, or app: "tern" to require it.`
+@@ -567,6 +575,9 @@ async function installWebKitForOpen(
+ ): Promise<string | undefined> {
+ 	// The relay is the only browser: nothing omp runs itself needs installing (an explicit app throws at resolve).
+ 	if (isRelayOnly()) return undefined;
++	// Android's only browser is Camoufox: no WebKit engine is downloaded there,
++	// and selection would refuse a WebKit open anyway.
++	if (process.platform === "android") return undefined;
+ 	// `argv` launches the executable in `app`, or is refused when the browser is resolved.
+ 	if (params.argv?.length) return undefined;
+ 	const explicit = params.app === "webkit";
+@@ -638,6 +649,7 @@ function matchingTab(name: string, kind: BrowserKind, opener: TabOpener): TabSes
+ function replacesTab(tab: TabSession, params: BrowserParams): boolean {
+ 	return (
+ 		(params.app === "webkit" && tab.kindTag !== "webkit") ||
++		(params.app === "camoufox" && tab.kindTag !== "camoufox") ||
+ 		(params.init_scripts?.length ?? 0) > 0 ||
+ 		params.downloads !== undefined ||
+ 		params.user_agent !== undefined ||
+@@ -1157,6 +1169,9 @@ function describeBrowser(tab: TabSession): string {
+ 			? "omp's WebKit browser (in a window)"
+ 			: "omp's headless WebKit browser";
+ 	}
++	if (tab.backend === "camoufox") {
++		return tab.browser.kind.headless ? "omp's headless Camoufox" : "omp's Camoufox (in a window)";
 +	}
-+}
-+
-+/** The location a resolve would try first, for error messages: env, then setting, then the default. */
-+export function camoufoxAttemptedPath(
-+	options?: ResolveCamoufoxKindOptions | null,
-+	env: Record<string, string | undefined> = process.env,
-+	platform: NodeJS.Platform = process.platform,
-+): string {
-+	return env.PI_BROWSER_CAMOUFOX_PATH?.trim() || options?.settingPath?.trim() || defaultCamoufoxPath(env, platform);
-+}
-+
-+/**
-+ * Resolve the Camoufox browser kind, or null when the backend is off
-+ * (`PI_BROWSER_CAMOUFOX=0`, or `browser.camoufox` false without the env
-+ * override) or its executable is not installed. The executable comes from
-+ * the first of `PI_BROWSER_CAMOUFOX_PATH` and the `browser.camoufoxPath`
-+ * setting that is set, else {@link defaultCamoufoxPath}: a location that is
-+ * set but holds no executable does not fall through to the next, so a typo
-+ * is reported instead of silently driving a different build.
-+ */
-+export function resolveCamoufoxKind(
-+	options?: ResolveCamoufoxKindOptions | null,
-+	env: Record<string, string | undefined> = process.env,
-+	platform: NodeJS.Platform = process.platform,
-+): CamoufoxKind | null {
-+	if (!parseFlag(env.PI_BROWSER_CAMOUFOX, options?.settingEnabled ?? true)) return null;
-+	const found = camoufoxExecutableAt(camoufoxAttemptedPath(options, env, platform));
-+	if (found === null) return null;
-+	const kind: CamoufoxKind = { kind: "camoufox", path: found, headless: options?.headless ?? true };
-+	if (options?.insecure) kind.insecure = true;
-+	return kind;
-+}
-+
-+/**
-+ * {@link resolveCamoufoxKind}, throwing {@link CamoufoxUnavailableError} with
-+ * the install hint instead of returning null: the Android selection path and
-+ * an explicit `app: "camoufox"` both require the browser, never a substitute.
-+ */
-+export function requireCamoufoxKind(
-+	options?: ResolveCamoufoxKindOptions | null,
-+	env: Record<string, string | undefined> = process.env,
-+	platform: NodeJS.Platform = process.platform,
-+): CamoufoxKind {
-+	if (!parseFlag(env.PI_BROWSER_CAMOUFOX, options?.settingEnabled ?? true)) {
-+		throw new CamoufoxUnavailableError(
-+			"Camoufox is disabled (PI_BROWSER_CAMOUFOX=0 or browser.camoufox is off), and it is the only browser " +
-+				"omp can drive here. Re-enable it (PI_BROWSER_CAMOUFOX=1) to use the browser tool.",
-+		);
-+	}
-+	const kind = resolveCamoufoxKind(options, env, platform);
-+	if (kind) return kind;
-+	throw new CamoufoxUnavailableError(
-+		`Camoufox is not installed: no executable at ${camoufoxAttemptedPath(options, env, platform)}. ${CAMOUFOX_INSTALL_HINT}`,
-+	);
-+}
+ 	const handle = tab.browser;
+ 	if (!("browser" in handle)) {
+ 		return `cmux browser (${handle.kind.surface ?? "split"})`;
+@@ -1222,5 +1237,7 @@ function describeKind(kind: BrowserKind): string {
+ 			return `tern:pane ${kind.pane}`;
+ 		case "webkit":
+ 			return "omp's headless WebKit";
++		case "camoufox":
++			return `Camoufox (${kind.headless ? "headless" : "in a window"}, ${kind.path})`;
+ 	}
+ }
 diff --git a/packages/coding-agent/src/tools/browser/camoufox/host.ts b/packages/coding-agent/src/tools/browser/camoufox/host.ts
 new file mode 100644
+index 0000000..2ff3a1c
 --- /dev/null
 +++ b/packages/coding-agent/src/tools/browser/camoufox/host.ts
 @@ -0,0 +1,204 @@
@@ -356,8 +424,159 @@ new file mode 100644
 +		await ownHost?.close();
 +	}
 +}
+diff --git a/packages/coding-agent/src/tools/browser/camoufox/kind.ts b/packages/coding-agent/src/tools/browser/camoufox/kind.ts
+new file mode 100644
+index 0000000..4618799
+--- /dev/null
++++ b/packages/coding-agent/src/tools/browser/camoufox/kind.ts
+@@ -0,0 +1,144 @@
++/**
++ * Camoufox mode: omp's browser on Android/Termux, where no Chromium build
++ * exists. Camoufox (a stealth Firefox fork, bd-loser/camoufox-termux on
++ * Termux) is driven through Playwright-core's Firefox/Juggler protocol
++ * (`host.ts`, `tab.ts`); playwright-core is pinned exactly (1.62.1) because
++ * Camoufox's Juggler peer range is `<1.63`.
++ *
++ * On Android this is the only browser: selection never falls back to
++ * Chromium, the relay, Tern, cmux or WebKit (see `../select-kind.ts`), and a
++ * missing Camoufox is an install error, not a silent substitute. Off
++ * Android the backend is available only when explicitly selected
++ * (`app: "camoufox"`) and a Camoufox executable is installed.
++ */
++import * as fs from "node:fs";
++import * as path from "node:path";
++import { expandTilde, parseFlag } from "@oh-my-pi/pi-utils";
++import { ToolError } from "../../tool-errors";
++
++/** Browser kind selecting the Camoufox (Firefox/Juggler) backend. */
++export interface CamoufoxKind {
++	kind: "camoufox";
++	/** Absolute path of the Camoufox executable (`camoufox-bin`). */
++	path: string;
++	/** Launch without a window. Headed needs a display (`DISPLAY`/`WAYLAND_DISPLAY`); selection refuses it without one on Android. */
++	headless: boolean;
++	/** Ignore invalid HTTPS certificates for tabs of this browser (per-context in Playwright). */
++	insecure?: boolean;
++}
++
++/** Inputs of {@link resolveCamoufoxKind}. */
++export interface ResolveCamoufoxKindOptions {
++	/** `browser.camoufox` setting (default true); `PI_BROWSER_CAMOUFOX=0|1` overrides it. */
++	settingEnabled?: boolean;
++	/** `browser.camoufoxPath` setting: the Camoufox executable, or a directory holding `camoufox-bin`. */
++	settingPath?: string;
++	/** Window mode for the kind; default headless. */
++	headless?: boolean;
++	/** Per-open TLS bypass (`insecure` on the tool call). */
++	insecure?: boolean;
++}
++
++/** How to get a Camoufox omp can drive, named in every missing-browser error on Android. */
++export const CAMOUFOX_INSTALL_HINT =
++	"Install Camoufox for Termux (bd-loser/camoufox-termux) so its executable is at " +
++	"$PREFIX/opt/camoufox/camoufox-bin, or point PI_BROWSER_CAMOUFOX_PATH / the browser.camoufoxPath " +
++	"setting at an installed camoufox-bin. There is no Chromium fallback on Android.";
++
++/** Camoufox cannot run here (not installed, disabled, or failed to launch). Never a fallback signal on Android. */
++export class CamoufoxUnavailableError extends ToolError {}
++
++/** Whether this process runs on Android (Termux): the platform whose only browser is Camoufox. */
++export function isAndroidPlatform(platform: NodeJS.Platform = process.platform): boolean {
++	return platform === "android";
++}
++
++/**
++ * Where Camoufox lives when nothing names it: `$PREFIX/opt/camoufox/camoufox-bin`
++ * under Termux (`PREFIX` from the environment, else the stock Termux prefix on
++ * Android); off Android there is no default location, so an explicit path is
++ * required and this returns the Termux-shaped path only as a label for errors
++ * when `PREFIX` is set.
++ */
++export function defaultCamoufoxPath(
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): string {
++	const prefix = env.PREFIX?.trim() || (platform === "android" ? "/data/data/com.termux/files/usr" : "");
++	return prefix ? path.join(prefix, "opt", "camoufox", "camoufox-bin") : "camoufox-bin";
++}
++
++/**
++ * The executable `location` names, or null when there is none to run: a
++ * directory holds it as `camoufox-bin` (or `camoufox`); a file is the
++ * executable itself, whatever it is called.
++ */
++export function camoufoxExecutableAt(location: string): string | null {
++	const resolved = path.resolve(expandTilde(location));
++	try {
++		let candidate = resolved;
++		if (fs.statSync(resolved).isDirectory()) {
++			candidate = path.join(resolved, "camoufox-bin");
++			if (!fs.existsSync(candidate)) candidate = path.join(resolved, "camoufox");
++		}
++		if (!fs.statSync(candidate).isFile()) return null;
++		fs.accessSync(candidate, fs.constants.X_OK);
++		return candidate;
++	} catch {
++		return null;
++	}
++}
++
++/** The location a resolve would try first, for error messages: env, then setting, then the default. */
++export function camoufoxAttemptedPath(
++	options?: ResolveCamoufoxKindOptions | null,
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): string {
++	return env.PI_BROWSER_CAMOUFOX_PATH?.trim() || options?.settingPath?.trim() || defaultCamoufoxPath(env, platform);
++}
++
++/**
++ * Resolve the Camoufox browser kind, or null when the backend is off
++ * (`PI_BROWSER_CAMOUFOX=0`, or `browser.camoufox` false without the env
++ * override) or its executable is not installed. The executable comes from
++ * the first of `PI_BROWSER_CAMOUFOX_PATH` and the `browser.camoufoxPath`
++ * setting that is set, else {@link defaultCamoufoxPath}: a location that is
++ * set but holds no executable does not fall through to the next, so a typo
++ * is reported instead of silently driving a different build.
++ */
++export function resolveCamoufoxKind(
++	options?: ResolveCamoufoxKindOptions | null,
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): CamoufoxKind | null {
++	if (!parseFlag(env.PI_BROWSER_CAMOUFOX, options?.settingEnabled ?? true)) return null;
++	const found = camoufoxExecutableAt(camoufoxAttemptedPath(options, env, platform));
++	if (found === null) return null;
++	const kind: CamoufoxKind = { kind: "camoufox", path: found, headless: options?.headless ?? true };
++	if (options?.insecure) kind.insecure = true;
++	return kind;
++}
++
++/**
++ * {@link resolveCamoufoxKind}, throwing {@link CamoufoxUnavailableError} with
++ * the install hint instead of returning null: the Android selection path and
++ * an explicit `app: "camoufox"` both require the browser, never a substitute.
++ */
++export function requireCamoufoxKind(
++	options?: ResolveCamoufoxKindOptions | null,
++	env: Record<string, string | undefined> = process.env,
++	platform: NodeJS.Platform = process.platform,
++): CamoufoxKind {
++	if (!parseFlag(env.PI_BROWSER_CAMOUFOX, options?.settingEnabled ?? true)) {
++		throw new CamoufoxUnavailableError(
++			"Camoufox is disabled (PI_BROWSER_CAMOUFOX=0 or browser.camoufox is off), and it is the only browser " +
++				"omp can drive here. Re-enable it (PI_BROWSER_CAMOUFOX=1) to use the browser tool.",
++		);
++	}
++	const kind = resolveCamoufoxKind(options, env, platform);
++	if (kind) return kind;
++	throw new CamoufoxUnavailableError(
++		`Camoufox is not installed: no executable at ${camoufoxAttemptedPath(options, env, platform)}. ${CAMOUFOX_INSTALL_HINT}`,
++	);
++}
 diff --git a/packages/coding-agent/src/tools/browser/camoufox/tab.ts b/packages/coding-agent/src/tools/browser/camoufox/tab.ts
 new file mode 100644
+index 0000000..bf9835b
 --- /dev/null
 +++ b/packages/coding-agent/src/tools/browser/camoufox/tab.ts
 @@ -0,0 +1,3041 @@
@@ -3402,10 +3621,48 @@ new file mode 100644
 +		return await this.#tab.screenshotIn(selector === undefined ? {} : { selector }, this.#framePath);
 +	}
 +}
+diff --git a/packages/coding-agent/src/tools/browser/page-shot.ts b/packages/coding-agent/src/tools/browser/page-shot.ts
+index 0541b24..6f36112 100644
+--- a/packages/coding-agent/src/tools/browser/page-shot.ts
++++ b/packages/coding-agent/src/tools/browser/page-shot.ts
+@@ -4,8 +4,9 @@
+  * a link to the page.
+  */
+ import { untilAborted } from "@oh-my-pi/pi-utils";
++import { isAndroidPlatform } from "./camoufox/kind";
+ import { applyStealthPatches, applyViewport, chromiumAvailability, isPuppeteerTimeout } from "./launch";
+-import { withScratchPage } from "./scratch-page";
++import { withScratchAndroidPage, withScratchPage } from "./scratch-page";
+ 
+ /** Longest the page may take to go quiet; one still busy then is captured as it stands. */
+ const SETTLE_TIMEOUT_MS = 15_000;
+@@ -19,6 +20,21 @@ const SETTLE_TIMEOUT_MS = 15_000;
+  * `signal` aborts.
+  */
+ export async function capturePage(url: string, signal: AbortSignal): Promise<Uint8Array> {
++	if (isAndroidPlatform()) {
++		// Camoufox is the only browser on Android; a missing one throws its
++		// install error from the scratch helper.
++		return withScratchAndroidPage(signal, async page => {
++			try {
++				await untilAborted(signal, () =>
++					page.goto(url, { waitUntil: "networkidle", timeout: SETTLE_TIMEOUT_MS }),
++				);
++			} catch (error) {
++				// A page that polls or streams never goes quiet.
++				if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
++			}
++			return await untilAborted(signal, () => page.screenshot({ type: "png" }));
++		});
++	}
+ 	if ((await chromiumAvailability()) !== "installed") throw new Error("no Chromium installed");
+ 	return withScratchPage(signal, async (page, handle) => {
+ 		await untilAborted(signal, () => applyViewport(page));
 diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/coding-agent/src/tools/browser/registry.ts
+index 957801a..f8f5c6c 100644
 --- a/packages/coding-agent/src/tools/browser/registry.ts
 +++ b/packages/coding-agent/src/tools/browser/registry.ts
-@@ -39,6 +39,8 @@
+@@ -39,6 +39,8 @@ import { ensureSharedBrowser } from "./shared-daemon";
  import type { TernKind } from "./tern/kind";
  import { TernSocketClient } from "./tern/wire";
  import type { UnitLease } from "./unit-lease";
@@ -3414,7 +3671,7 @@ diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/codi
  import { WebKitHost } from "./webkit/host";
  import type { WebKitKind } from "./webkit/kind";
  
-@@ -53,7 +55,7 @@
+@@ -53,7 +55,7 @@ export type PuppeteerBrowserKind =
  	| { kind: "connected"; cdpUrl: string }
  	| RelayKind;
  
@@ -3423,7 +3680,7 @@ diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/codi
  
  export type BrowserKindTag = BrowserKind["kind"];
  
-@@ -99,7 +101,18 @@
+@@ -99,7 +101,18 @@ export interface WebKitBrowserHandle extends BrowserHandleCommon {
  	webkit: WebKitHost;
  }
  
@@ -3443,7 +3700,7 @@ diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/codi
  
  /**
   * Durable-ownership scope for a browser handle, or undefined unless it is the project-shared daemon-supervised
-@@ -233,6 +246,8 @@
+@@ -233,6 +246,8 @@ export function browserKey(kind: BrowserKind): string {
  			return `tern:${kind.socketPath}:${kind.pane}`;
  		case "webkit":
  			return `webkit:${kind.path}`;
@@ -3452,7 +3709,7 @@ diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/codi
  	}
  }
  
-@@ -248,6 +263,7 @@
+@@ -248,6 +263,7 @@ function isConnected(handle: BrowserHandle): boolean {
  	if ("client" in handle) return true;
  	if ("tern" in handle) return handle.tern.connected;
  	if ("webkit" in handle) return handle.webkit.client.connected;
@@ -3460,7 +3717,7 @@ diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/codi
  	return handle.browser.connected;
  }
  
-@@ -468,6 +484,8 @@
+@@ -468,6 +484,8 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
  		}
  		case "webkit":
  			return { key, kind, webkit: await WebKitHost.launch(kind.path, kind.viewer, opts.signal), refCount: 0 };
@@ -3469,7 +3726,7 @@ diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/codi
  		case "headless": {
  			// Every real omp process (anything with a CLI worker host) MUST use the project-shared daemon-supervised
  			// Chromium: per-process launches produced launch storms and orphaned process trees. The process-local launch
-@@ -518,6 +536,8 @@
+@@ -518,6 +536,8 @@ async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserO
  	if ("tern" in handle) return handle.tern.close();
  	// The WebKit host is omp's own process whoever asked: it stops with its last tab, `kill` or not.
  	if ("webkit" in handle) return await handle.webkit.close();
@@ -3478,10 +3735,149 @@ diff --git a/packages/coding-agent/src/tools/browser/registry.ts b/packages/codi
  	const kind = handle.kind.kind;
  	if (kind === "headless" && handle.sharedDaemon) {
  		// The daemon owns the Chromium; drop only our CDP connection and lease (stopping the unit would tear down every
+diff --git a/packages/coding-agent/src/tools/browser/scratch-page.ts b/packages/coding-agent/src/tools/browser/scratch-page.ts
+index 65b89ef..9dde96b 100644
+--- a/packages/coding-agent/src/tools/browser/scratch-page.ts
++++ b/packages/coding-agent/src/tools/browser/scratch-page.ts
+@@ -7,7 +7,9 @@
+  */
+ import { getProjectDir, logger, untilAborted } from "@oh-my-pi/pi-utils";
+ import type { Page } from "puppeteer-core";
+-import { browserConnection, privateTargetId } from "./launch";
++import { withScratchCamoufoxPage } from "./camoufox/host";
++import { requireCamoufoxKind } from "./camoufox/kind";
++import { browserConnection, DEFAULT_VIEWPORT, privateTargetId } from "./launch";
+ import {
+ 	closeSharedTargetUntilGone,
+ 	forgetSharedTarget,
+@@ -75,6 +77,22 @@ export async function withScratchPage<T>(
+ 	}
+ }
+ 
++/**
++ * The Android scratch page: {@link withScratchPage}'s shape on Camoufox, the
++ * only browser there. A fresh context at the default viewport (or
++ * `viewport`) on a browser launched for the call; a missing Camoufox throws
++ * its install error, never a Chromium substitute. Settings are not read
++ * (scratch callers have no session): the executable resolves from
++ * `PI_BROWSER_CAMOUFOX_PATH` or the Termux default location.
++ */
++export async function withScratchAndroidPage<T>(
++	signal: AbortSignal,
++	use: (page: import("playwright-core").Page) => Promise<T>,
++	viewport: { width: number; height: number; deviceScaleFactor?: number } = DEFAULT_VIEWPORT,
++): Promise<T> {
++	return await withScratchCamoufoxPage(signal, use, requireCamoufoxKind({ headless: true }), { viewport });
++}
++
+ /** Claim a scratch page so the orphan reaper closes it if this process dies first (issue #10022). */
+ function recordPage(handle: PuppeteerBrowserHandle, targetId: string): void {
+ 	const scope = sharedTargetScopeOf(handle);
+diff --git a/packages/coding-agent/src/tools/browser/select-kind.ts b/packages/coding-agent/src/tools/browser/select-kind.ts
+index cce5f23..abf0ab9 100644
+--- a/packages/coding-agent/src/tools/browser/select-kind.ts
++++ b/packages/coding-agent/src/tools/browser/select-kind.ts
+@@ -4,6 +4,7 @@ import { resolveToCwd } from "../path-utils";
+ import { ToolError } from "../tool-errors";
+ import type { BrowserParams } from "./actions";
+ import { normalizeAppArgs } from "./attach";
++import { isAndroidPlatform, requireCamoufoxKind } from "./camoufox/kind";
+ import { resolveCmuxKind } from "./cmux/rpc";
+ import type { BrowserKind, PuppeteerBrowserKind } from "./registry";
+ import { isRelayOnly, resolveRelayEndpoint, selectRelayKind } from "./relay/kind";
+@@ -12,6 +13,8 @@ import { ownsTerminal } from "./terminal-owner";
+ import { resolveTernKind } from "./tern/kind";
+ import { resolveWebKitKind } from "./webkit/kind";
+ import {
++	cfgBrowserCamoufox,
++	cfgBrowserCamoufoxPath,
+ 	cfgBrowserCdpUrl,
+ 	cfgBrowserCmux,
+ 	cfgBrowserHeadless,
+@@ -23,7 +26,7 @@ import {
+ } from "./settings";
+ 
+ /** Browsers `app` names by keyword; any other `app` is a CDP endpoint URL or an executable path. */
+-const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "own", "auto"];
++const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "camoufox", "own", "auto"];
+ 
+ /** A `scheme://` string names a CDP endpoint to attach to; Windows drive paths (`C:\`) do not match. */
+ export const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+@@ -40,6 +43,14 @@ export function configuredRelayUrl(session: ToolSession, env: Record<string, str
+  * {@link ownBrowserKind}. `app: "auto"` skips the relay. Tern and cmux are automatic only while no
+  * other omp owns the terminal, and no user surface is automatic for a subagent.
+  * `PI_BROWSER_RELAY=only` (side-panel sessions) sends every open to the relay and rejects any other `app`.
++ *
++ * On Android none of that applies: Camoufox is the only browser omp can
++ * drive there (no Chromium build exists), so every open resolves to it,
++ * an explicit other `app` (relay/Tern/WebKit/Chromium, a CDP URL, an
++ * executable path) and `target` throw, relay/CDP/Tern/cmux/WebKit settings
++ * are ignored, a headed open without a display throws, and a missing or
++ * disabled Camoufox is an install error — never a fallback. Off Android
++ * Camoufox is explicit only (`app: "camoufox"`); it is never automatic.
+  */
+ export function selectBrowserKind(
+ 	params: BrowserParams,
+@@ -47,6 +58,37 @@ export function selectBrowserKind(
+ 	env: Record<string, string | undefined> = process.env,
+ ): BrowserKind {
+ 	const app = params.app;
++	if (isAndroidPlatform()) {
++		if (app !== undefined && app !== "camoufox" && app !== "own" && app !== "auto") {
++			throw new ToolError(
++				`app: ${JSON.stringify(app)} is unavailable on Android: Camoufox is the only browser omp can drive here (no Chromium fallback). Omit app, or pass app: "camoufox".`,
++			);
++		}
++		if (params.argv?.length) {
++			throw new ToolError("argv is unavailable on Android: Camoufox takes no executable CLI args. Omit argv.");
++		}
++		if (params.target !== undefined) {
++			throw new ToolError(
++				"target is unavailable on Android: Camoufox has no user pages to adopt. Omit target and open a tab by url.",
++			);
++		}
++		const headed = params.headed ?? !cfgBrowserHeadless.get(session.settings);
++		if (headed && !env.DISPLAY && !env.WAYLAND_DISPLAY) {
++			throw new ToolError(
++				"A headed Camoufox window needs a display, and neither DISPLAY nor WAYLAND_DISPLAY is set. Open headless (headed: false), or start a Termux:X11/Wayland session first.",
++			);
++		}
++		return requireCamoufoxKind(
++			{
++				// An explicit app: "camoufox" wins over the setting, like app: "webkit".
++				settingEnabled: app === "camoufox" || cfgBrowserCamoufox.get(session.settings),
++				settingPath: cfgBrowserCamoufoxPath.get(session.settings),
++				headless: !headed,
++				insecure: params.insecure,
++			},
++			env,
++		);
++	}
+ 	const executable = app && !URL_SCHEME.test(app) && !APP_KEYWORDS.includes(app) ? app : undefined;
+ 	if (params.argv?.length && !executable) {
+ 		throw new ToolError("argv needs `app` to be a browser executable path; no other app takes CLI args.");
+@@ -96,6 +138,16 @@ export function selectBrowserKind(
+ 				`app: "webkit" requires omp's WebKit engine, and none is installed: its host executable must be ${getWebKitHostPath()}, or be named by PI_BROWSER_WEBKIT_PATH or the browser.webkitPath setting, with PI_BROWSER_WEBKIT not set to 0.`,
+ 			);
+ 		}
++		case "camoufox":
++			return requireCamoufoxKind(
++				{
++					settingEnabled: true,
++					settingPath: cfgBrowserCamoufoxPath.get(session.settings),
++					headless: params.headed === undefined ? cfgBrowserHeadless.get(session.settings) : !params.headed,
++					insecure: params.insecure,
++				},
++				env,
++			);
+ 		case "chromium":
+ 			return chromiumKind(params, session);
+ 		case "own":
 diff --git a/packages/coding-agent/src/tools/browser/settings.ts b/packages/coding-agent/src/tools/browser/settings.ts
+index 21070a4..ff85411 100644
 --- a/packages/coding-agent/src/tools/browser/settings.ts
 +++ b/packages/coding-agent/src/tools/browser/settings.ts
-@@ -161,6 +161,32 @@
+@@ -161,6 +161,32 @@ export const cfgBrowserWebKitPath = register({
  	},
  });
  
@@ -3514,106 +3910,11 @@ diff --git a/packages/coding-agent/src/tools/browser/settings.ts b/packages/codi
  export const cfgBrowserFreezeOnTurnEnd = register({
  	id: "browser.freezeOnTurnEnd",
  	type: "boolean",
-diff --git a/packages/coding-agent/src/tools/browser/select-kind.ts b/packages/coding-agent/src/tools/browser/select-kind.ts
---- a/packages/coding-agent/src/tools/browser/select-kind.ts
-+++ b/packages/coding-agent/src/tools/browser/select-kind.ts
-@@ -4,6 +4,7 @@
- import { ToolError } from "../tool-errors";
- import type { BrowserParams } from "./actions";
- import { normalizeAppArgs } from "./attach";
-+import { isAndroidPlatform, requireCamoufoxKind } from "./camoufox/kind";
- import { resolveCmuxKind } from "./cmux/rpc";
- import type { BrowserKind, PuppeteerBrowserKind } from "./registry";
- import { isRelayOnly, resolveRelayEndpoint, selectRelayKind } from "./relay/kind";
-@@ -12,6 +13,8 @@
- import { resolveTernKind } from "./tern/kind";
- import { resolveWebKitKind } from "./webkit/kind";
- import {
-+	cfgBrowserCamoufox,
-+	cfgBrowserCamoufoxPath,
- 	cfgBrowserCdpUrl,
- 	cfgBrowserCmux,
- 	cfgBrowserHeadless,
-@@ -23,7 +26,7 @@
- } from "./settings";
- 
- /** Browsers `app` names by keyword; any other `app` is a CDP endpoint URL or an executable path. */
--const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "own", "auto"];
-+const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "camoufox", "own", "auto"];
- 
- /** A `scheme://` string names a CDP endpoint to attach to; Windows drive paths (`C:\`) do not match. */
- export const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
-@@ -40,6 +43,14 @@
-  * {@link ownBrowserKind}. `app: "auto"` skips the relay. Tern and cmux are automatic only while no
-  * other omp owns the terminal, and no user surface is automatic for a subagent.
-  * `PI_BROWSER_RELAY=only` (side-panel sessions) sends every open to the relay and rejects any other `app`.
-+ *
-+ * On Android none of that applies: Camoufox is the only browser omp can
-+ * drive there (no Chromium build exists), so every open resolves to it,
-+ * an explicit other `app` (relay/Tern/WebKit/Chromium, a CDP URL, an
-+ * executable path) and `target` throw, relay/CDP/Tern/cmux/WebKit settings
-+ * are ignored, a headed open without a display throws, and a missing or
-+ * disabled Camoufox is an install error — never a fallback. Off Android
-+ * Camoufox is explicit only (`app: "camoufox"`); it is never automatic.
-  */
- export function selectBrowserKind(
- 	params: BrowserParams,
-@@ -47,6 +58,34 @@
- 	env: Record<string, string | undefined> = process.env,
- ): BrowserKind {
- 	const app = params.app;
-+	if (isAndroidPlatform()) {
-+		if (app !== undefined && app !== "camoufox" && app !== "own" && app !== "auto") {
-+			throw new ToolError(
-+				`app: ${JSON.stringify(app)} is unavailable on Android: Camoufox is the only browser omp can drive here (no Chromium fallback). Omit app, or pass app: "camoufox".`,
-+			);
-+		}
-+		if (params.target !== undefined) {
-+			throw new ToolError(
-+				"target is unavailable on Android: Camoufox has no user pages to adopt. Omit target and open a tab by url.",
-+			);
-+		}
-+		const headed = params.headed ?? !cfgBrowserHeadless.get(session.settings);
-+		if (headed && !env.DISPLAY && !env.WAYLAND_DISPLAY) {
-+			throw new ToolError(
-+				"A headed Camoufox window needs a display, and neither DISPLAY nor WAYLAND_DISPLAY is set. Open headless (headed: false), or start a Termux:X11/Wayland session first.",
-+			);
-+		}
-+		return requireCamoufoxKind(
-+			{
-+				// An explicit app: "camoufox" wins over the setting, like app: "webkit".
-+				settingEnabled: app === "camoufox" || cfgBrowserCamoufox.get(session.settings),
-+				settingPath: cfgBrowserCamoufoxPath.get(session.settings),
-+				headless: !headed,
-+				insecure: params.insecure,
-+			},
-+			env,
-+		);
-+	}
- 	if (isRelayOnly(env)) {
- 		if (app !== undefined && app !== "relay") {
- 			throw new ToolError(
-@@ -92,6 +131,16 @@
- 				`app: "webkit" requires omp's WebKit engine, and none is installed: its host executable must be ${getWebKitHostPath()}, or be named by PI_BROWSER_WEBKIT_PATH or the browser.webkitPath setting, with PI_BROWSER_WEBKIT not set to 0.`,
- 			);
- 		}
-+		case "camoufox":
-+			return requireCamoufoxKind(
-+				{
-+					settingEnabled: true,
-+					settingPath: cfgBrowserCamoufoxPath.get(session.settings),
-+					headless: params.headed === undefined ? cfgBrowserHeadless.get(session.settings) : !params.headed,
-+					insecure: params.insecure,
-+				},
-+				env,
-+			);
- 		case "chromium":
- 			return chromiumKind(params, session);
- 		case "own":
 diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/packages/coding-agent/src/tools/browser/tab-supervisor.ts
+index 43c74f8..1a18c4c 100644
 --- a/packages/coding-agent/src/tools/browser/tab-supervisor.ts
 +++ b/packages/coding-agent/src/tools/browser/tab-supervisor.ts
-@@ -26,6 +26,7 @@
+@@ -26,6 +26,7 @@ import { CELL_BUDGET_SLACK_MS } from "../run-scope";
  import { ToolAbortError, toWorkerErrorPayload } from "../tool-errors";
  import { ToolError } from "../tool-errors";
  import { gracefulKillTreeOnce, isChromiumBrowserExecutable, pickElectronTarget } from "./attach";
@@ -3621,7 +3922,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  import type * as Cmux from "./cmux/cmux-tab";
  import { CmuxUnavailableError, mapWaitUntil } from "./cmux/rpc";
  import { browserConnection, DEFAULT_VIEWPORT, privateTargetId, targetIdForPage, targetIdForTarget } from "./launch";
-@@ -43,6 +44,7 @@
+@@ -43,6 +44,7 @@ import {
  	acquireBrowser,
  	type BrowserHandle,
  	type BrowserKindTag,
@@ -3629,7 +3930,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  	type CmuxBrowserHandle,
  	holdBrowser,
  	killParkedSpawnedApps,
-@@ -223,7 +225,14 @@
+@@ -223,7 +225,14 @@ export interface WebKitTabSession extends TabSessionBase<WebKitBrowserHandle> {
  	ternTab: Tern.TernTab;
  }
  
@@ -3645,7 +3946,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  
  export interface AcquireTabOptions {
  	url?: string;
-@@ -776,7 +785,7 @@
+@@ -776,7 +785,7 @@ async function acquireTabImpl(
  				}
  				const reuseViewportCall: RunTabOptions | undefined = !opts.viewport
  					? undefined
@@ -3654,7 +3955,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  						? {
  								callChain: [
  									{
-@@ -832,6 +841,8 @@
+@@ -832,6 +841,8 @@ async function acquireTabImpl(
  				// The user may have navigated or switched tabs since: the result reports where the page is now.
  				if (existing.backend === "tern" || existing.backend === "webkit") {
  					existing.info = await existing.ternTab.readyInfo();
@@ -3663,7 +3964,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  				} else if (existing.backend === "worker") {
  					await refreshWorkerInfo(existing);
  				}
-@@ -850,14 +861,16 @@
+@@ -850,14 +861,16 @@ async function acquireTabImpl(
  		}
  	}
  
@@ -3682,13 +3983,10 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  			if (tempHold) await releaseBrowser(browser, { kill: false });
  			return result;
  		} catch (error) {
-@@ -1379,6 +1392,80 @@
- 		throw error;
- 	}
- 	if (unfinished) throw tabStaysOpenError(name, unfinished);
-+	return { tab, created: true };
-+}
-+
+@@ -1382,6 +1395,80 @@ async function acquireWebKitTab(
+ 	return { tab, created: true };
+ }
+ 
 +/**
 + * Open a Camoufox tab: a fresh Playwright context configured like a Tern
 + * PiP (dialogs, allowlist, init scripts, downloads, user agent, insecure),
@@ -3760,10 +4058,13 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
 +		await camoufoxTab.close({ timeoutMs: DEFAULT_TAB_CLOSE_TIMEOUT_MS }).catch(() => undefined);
 +		throw error;
 +	}
- 	return { tab, created: true };
- }
- 
-@@ -1660,13 +1747,13 @@
++	return { tab, created: true };
++}
++
+ /** Tern, WebKit and cmux pages take a size only: a mobile or touch viewport needs Chromium. */
+ function assertNoMobileViewport(viewport: Viewport | undefined): void {
+ 	if (viewport?.isMobile || viewport?.hasTouch) {
+@@ -1660,13 +1747,13 @@ async function dispatchRun(
  		);
  		return await Promise.race([promise, Promise.reject(replaced)]);
  	}
@@ -3779,7 +4080,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  			// `.then(resolve, reject)` publishes the call's real outcome to
  			// `promise`, but `releaseTab` may have already rejected it —
  			// `Promise.withResolvers` settles on the first call and later
-@@ -1700,6 +1787,13 @@
+@@ -1700,6 +1787,13 @@ async function dispatchRun(
  			// not look stale to the sweep right after it finishes.
  			tab.lastActivityAt = Date.now();
  			// Tern and WebKit pages report url/title through the tab itself (no worker `ready`).
@@ -3793,7 +4094,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  			if (tab.backend === "tern" || tab.backend === "webkit") {
  				tab.info = { ...tab.info, url: tab.ternTab.url(), title: tab.ternTab.lastTitle };
  				// The backend no longer has the tab's block: drop the stale handle, so later calls say why
-@@ -2143,6 +2237,23 @@
+@@ -2143,6 +2237,23 @@ async function releaseTabInner(tab: TabSession, name: string, opts: ReleaseTabOp
  		}
  		return await releaseClosedTab(tab, name, opts, timeoutMs, closeError);
  	}
@@ -3817,7 +4118,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  	if (tab.backend === "cmux") {
  		tab.cmuxTab.discardRuntime();
  		let closeError: unknown;
-@@ -2253,7 +2364,10 @@
+@@ -2253,7 +2364,10 @@ export async function releaseAllTabs(opts: ReleaseTabOptions = {}): Promise<numb
  }
  
  export async function dropHeadlessTabs(): Promise<void> {
@@ -3829,7 +4130,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  	for (const name of names) await releaseTab(name);
  }
  
-@@ -2304,7 +2418,8 @@
+@@ -2304,7 +2418,8 @@ export function demotePersistTabsForOwner(ownerId: string): number {
  	let demoted = 0;
  	for (const tab of tabs.values()) {
  		if (tab.ownerSessionId !== ownerId || tab.persist !== true) continue;
@@ -3839,7 +4140,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  		// An adopted Tern block is the user's own PiP: releasing it hands the block back, it is not ours to reap.
  		if (tab.backend === "tern" && tab.ternTab.adopted !== undefined) continue;
  		tab.persist = false;
-@@ -2338,7 +2453,9 @@
+@@ -2338,7 +2453,9 @@ function isSettleManaged(tab: TabSession): boolean {
  function isIdleManaged(tab: TabSession): boolean {
  	return (
  		isSettleManaged(tab) ||
@@ -3850,7 +4151,7 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  	);
  }
  
-@@ -3203,11 +3320,13 @@
+@@ -3203,11 +3320,13 @@ async function forceKillTab(name: string, reason: string): Promise<void> {
  
  /** Teardown half of {@link forceKillTab} for a cmux or Tern surface or a WebKit block, published through the release single-flight. */
  async function forceKillSurfaceTab(
@@ -3865,259 +4166,11 @@ diff --git a/packages/coding-agent/src/tools/browser/tab-supervisor.ts b/package
  	await releaseBrowser(tab.browser, { kill: false });
  	tabs.delete(name);
  }
-diff --git a/packages/coding-agent/src/tools/browser/actions.ts b/packages/coding-agent/src/tools/browser/actions.ts
---- a/packages/coding-agent/src/tools/browser/actions.ts
-+++ b/packages/coding-agent/src/tools/browser/actions.ts
-@@ -97,7 +97,7 @@
- 	"name?": type("string").describe("tab id (default 'main')"),
- 	"url?": type("string").describe("url to open"),
- 	"app?": type("string").describe(
--		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
-+		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'camoufox' (Firefox fork; the only browser on Android, explicit-only elsewhere), 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium; Camoufox on Android), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn. On Android every other app value is refused: there is no Chromium fallback",
- 	),
- 	"argv?": type("string[]").describe("extra cli args when app is an executable path"),
- 	"target?": type("string").describe(
-@@ -444,6 +444,14 @@
- 	) {
- 		// Reopening a managed Chromium tab without `headed` keeps the window mode it opened in.
- 		kind = existingKind;
-+	} else if (
-+		existingKind?.kind === "camoufox" &&
-+		params.headed === undefined &&
-+		(!params.insecure || existingKind.insecure) &&
-+		resolved.kind === "camoufox"
-+	) {
-+		// Reopening a Camoufox tab without `headed` keeps the window mode it opened in.
-+		kind = existingKind;
- 	} else if (resolved.kind === "webkit" && autoWebKit && existing) {
- 		// A tab that fell back to Chromium keeps it, as does one opened while the WebKit host was not installed.
- 		const chromium = chromiumKind(params, session);
-@@ -498,7 +506,7 @@
- 			failures.push({ backend: "webkit", reason: chromiumOnly });
- 			kind = chromiumKind(params, session);
- 		}
--		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : "Chromium";
-+		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : kind.kind === "camoufox" ? "Camoufox" : "Chromium";
- 		const notes = failures.map(failure =>
- 			failure.backend === "tern"
- 				? `Tern cannot show a browser here (${failure.reason}); opened ${opened} instead. Pass app: "own" to skip Tern, or app: "tern" to require it.`
-@@ -567,6 +575,9 @@
- ): Promise<string | undefined> {
- 	// The relay is the only browser: nothing omp runs itself needs installing (an explicit app throws at resolve).
- 	if (isRelayOnly()) return undefined;
-+	// Android's only browser is Camoufox: no WebKit engine is downloaded there,
-+	// and selection would refuse a WebKit open anyway.
-+	if (process.platform === "android") return undefined;
- 	const explicit = params.app === "webkit";
- 	const pending = await webKitEngineToInstall({
- 		settingEnabled: explicit || cfgBrowserWebKit.get(session.settings),
-@@ -636,6 +647,7 @@
- function replacesTab(tab: TabSession, params: BrowserParams): boolean {
- 	return (
- 		(params.app === "webkit" && tab.kindTag !== "webkit") ||
-+		(params.app === "camoufox" && tab.kindTag !== "camoufox") ||
- 		(params.init_scripts?.length ?? 0) > 0 ||
- 		params.downloads !== undefined ||
- 		params.user_agent !== undefined ||
-@@ -1155,6 +1167,9 @@
- 			? "omp's WebKit browser (in a window)"
- 			: "omp's headless WebKit browser";
- 	}
-+	if (tab.backend === "camoufox") {
-+		return tab.browser.kind.headless ? "omp's headless Camoufox" : "omp's Camoufox (in a window)";
-+	}
- 	const handle = tab.browser;
- 	if (!("browser" in handle)) {
- 		return `cmux browser (${handle.kind.surface ?? "split"})`;
-@@ -1220,5 +1235,7 @@
- 			return `tern:pane ${kind.pane}`;
- 		case "webkit":
- 			return "omp's headless WebKit";
--	}
--}
-+		case "camoufox":
-+			return `Camoufox (${kind.headless ? "headless" : "in a window"}, ${kind.path})`;
-+	}
-+}
-diff --git a/packages/coding-agent/src/tools/browser.ts b/packages/coding-agent/src/tools/browser.ts
---- a/packages/coding-agent/src/tools/browser.ts
-+++ b/packages/coding-agent/src/tools/browser.ts
-@@ -22,6 +22,7 @@
- export { isRelayOnly, type RelayKind, resolveRelayKind } from "./browser/relay/kind";
- export { type TernKind, resolveTernKind } from "./browser/tern/kind";
- export { resolveWebKitKind, type WebKitKind } from "./browser/webkit/kind";
-+export { type CamoufoxKind, resolveCamoufoxKind } from "./browser/camoufox/kind";
- export type { Observation, ObservationEntry } from "./browser/tab-protocol";
- 
- /**
-diff --git a/packages/coding-agent/src/tools/browser/scratch-page.ts b/packages/coding-agent/src/tools/browser/scratch-page.ts
---- a/packages/coding-agent/src/tools/browser/scratch-page.ts
-+++ b/packages/coding-agent/src/tools/browser/scratch-page.ts
-@@ -7,7 +7,9 @@
-  */
- import { getProjectDir, logger, untilAborted } from "@oh-my-pi/pi-utils";
- import type { Page } from "puppeteer-core";
--import { browserConnection, privateTargetId } from "./launch";
-+import { withScratchCamoufoxPage } from "./camoufox/host";
-+import { requireCamoufoxKind } from "./camoufox/kind";
-+import { browserConnection, DEFAULT_VIEWPORT, privateTargetId } from "./launch";
- import {
- 	closeSharedTargetUntilGone,
- 	forgetSharedTarget,
-@@ -73,6 +75,22 @@
- 		}
- 		await releaseBrowser(handle, { kill: false });
- 	}
-+}
-+
-+/**
-+ * The Android scratch page: {@link withScratchPage}'s shape on Camoufox, the
-+ * only browser there. A fresh context at the default viewport (or
-+ * `viewport`) on a browser launched for the call; a missing Camoufox throws
-+ * its install error, never a Chromium substitute. Settings are not read
-+ * (scratch callers have no session): the executable resolves from
-+ * `PI_BROWSER_CAMOUFOX_PATH` or the Termux default location.
-+ */
-+export async function withScratchAndroidPage<T>(
-+	signal: AbortSignal,
-+	use: (page: import("playwright-core").Page) => Promise<T>,
-+	viewport: { width: number; height: number; deviceScaleFactor?: number } = DEFAULT_VIEWPORT,
-+): Promise<T> {
-+	return await withScratchCamoufoxPage(signal, use, requireCamoufoxKind({ headless: true }), { viewport });
- }
- 
- /** Claim a scratch page so the orphan reaper closes it if this process dies first (issue #10022). */
-diff --git a/packages/coding-agent/src/tools/browser/page-shot.ts b/packages/coding-agent/src/tools/browser/page-shot.ts
---- a/packages/coding-agent/src/tools/browser/page-shot.ts
-+++ b/packages/coding-agent/src/tools/browser/page-shot.ts
-@@ -4,8 +4,9 @@
-  * a link to the page.
-  */
- import { untilAborted } from "@oh-my-pi/pi-utils";
-+import { isAndroidPlatform } from "./camoufox/kind";
- import { applyStealthPatches, applyViewport, chromiumAvailability, isPuppeteerTimeout } from "./launch";
--import { withScratchPage } from "./scratch-page";
-+import { withScratchAndroidPage, withScratchPage } from "./scratch-page";
- 
- /** Longest the page may take to go quiet; one still busy then is captured as it stands. */
- const SETTLE_TIMEOUT_MS = 15_000;
-@@ -19,6 +20,21 @@
-  * `signal` aborts.
-  */
- export async function capturePage(url: string, signal: AbortSignal): Promise<Uint8Array> {
-+	if (isAndroidPlatform()) {
-+		// Camoufox is the only browser on Android; a missing one throws its
-+		// install error from the scratch helper.
-+		return withScratchAndroidPage(signal, async page => {
-+			try {
-+				await untilAborted(signal, () =>
-+					page.goto(url, { waitUntil: "networkidle", timeout: SETTLE_TIMEOUT_MS }),
-+				);
-+			} catch (error) {
-+				// A page that polls or streams never goes quiet.
-+				if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
-+			}
-+			return await untilAborted(signal, () => page.screenshot({ type: "png" }));
-+		});
-+	}
- 	if ((await chromiumAvailability()) !== "installed") throw new Error("no Chromium installed");
- 	return withScratchPage(signal, async (page, handle) => {
- 		await untilAborted(signal, () => applyViewport(page));
-diff --git a/packages/coding-agent/src/web/browse.ts b/packages/coding-agent/src/web/browse.ts
---- a/packages/coding-agent/src/web/browse.ts
-+++ b/packages/coding-agent/src/web/browse.ts
-@@ -1,9 +1,10 @@
- import type { ReaderResponse } from "@oh-my-pi/pi-natives";
- import { errorMessage, sleepLong, untilAborted } from "@oh-my-pi/pi-utils";
- import type { HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
-+import { isAndroidPlatform } from "../tools/browser/camoufox/kind";
- import { applyStealthPatches, applyViewport, isPuppeteerTimeout } from "../tools/browser/launch";
- import { isNavigatedContextError, readyStateInPage } from "../tools/browser/navigation";
--import { withScratchPage } from "../tools/browser/scratch-page";
-+import { withScratchAndroidPage, withScratchPage } from "../tools/browser/scratch-page";
- 
- const DOCUMENT_SETTLE_MS = 2_000;
- 
-@@ -108,6 +109,64 @@
- 	return settledDocument(page, signal);
- }
- 
-+/**
-+ * The Android leg of {@link browse}: the same hooks and result on a
-+ * Camoufox scratch page (the only browser there). `afterNavigation` is
-+ * typed for a Puppeteer page; it receives the raw Playwright page, whose
-+ * `$`/`waitForSelector`/`waitForNavigation` surface covers the current
-+ * hook (Mojeek's captcha solver) — a hook reaching for Puppeteer-only API
-+ * fails legibly instead of being silently skipped.
-+ */
-+async function browseCamoufox(
-+	url: string,
-+	deadline: AbortSignal,
-+	timeoutMs: number,
-+	hooks?: BrowseHooks,
-+): Promise<LoadedHtmlPage> {
-+	return await withScratchAndroidPage(deadline, async page => {
-+		const navigate = (target: string) =>
-+			untilAborted(deadline, () => page.goto(target, { waitUntil: "domcontentloaded", timeout: timeoutMs }));
-+		const settled = async (): Promise<Pick<LoadedHtmlPage, "html" | "url">> => {
-+			const settleDeadline = AbortSignal.any([deadline, AbortSignal.timeout(DOCUMENT_SETTLE_MS)]);
-+			await untilAborted(settleDeadline, () =>
-+				page.waitForLoadState("networkidle", { timeout: 750 }).catch(() => undefined),
-+			).catch(() => undefined);
-+			for (;;) {
-+				const currentUrl = page.url();
-+				const state = await untilAborted(settleDeadline, () =>
-+					page.evaluate(() => document.readyState),
-+				).catch(() => "loading");
-+				if (state !== "loading") {
-+					const html = await untilAborted(settleDeadline, () => page.content()).catch(() => "");
-+					if (html.length && currentUrl === page.url()) return { html, url: currentUrl };
-+				}
-+				await sleepLong(50, settleDeadline);
-+			}
-+		};
-+		if (!hooks) {
-+			const response = await navigate(url);
-+			return { ...(await settled()), status: response?.status() ?? 200 };
-+		}
-+		if (hooks.homeUrl) await navigate(hooks.homeUrl);
-+		const attempts = Math.max(1, hooks.attempts ?? 1);
-+		const { ready, afterNavigation } = hooks;
-+		for (let attempt = 0; ; attempt++) {
-+			if (attempt > 0 && hooks.retryDelayMs) await sleepLong(hooks.retryDelayMs, deadline);
-+			const response = await navigate(url);
-+			if (afterNavigation) {
-+				await untilAborted(deadline, () => afterNavigation(page as unknown as Page, deadline));
-+			}
-+			if (ready) {
-+				await untilAborted(deadline, () =>
-+					page.waitForSelector(ready.selector, { timeout: ready.timeoutMs }).catch(() => null),
-+				);
-+			}
-+			const loaded = { ...(await settled()), status: response?.status() ?? 200 };
-+			if (!hooks.shouldFallback?.(loaded) || attempt + 1 >= attempts) return loaded;
-+		}
-+	});
-+}
-+
- /** Navigate a fresh headless page and return its rendered DOM as UTF-8 bytes. */
- export async function browse(
- 	url: string,
-@@ -117,7 +176,9 @@
- ): Promise<ReaderResponse> {
- 	try {
- 		const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
--		const page = await withScratchPage(deadline, async (activePage, handle) => {
-+		const page = isAndroidPlatform()
-+			? await browseCamoufox(url, deadline, timeoutMs, hooks)
-+			: await withScratchPage(deadline, async (activePage, handle) => {
- 			// Setup calls use the same CDP session as navigation and can also stall (#8865).
- 			await untilAborted(deadline, () => applyViewport(activePage));
- 			await untilAborted(deadline, () => applyStealthPatches(handle.browser, activePage, handle.stealth));
 diff --git a/packages/coding-agent/src/tools/read-pdf.ts b/packages/coding-agent/src/tools/read-pdf.ts
+index f9a7b81..a820e31 100644
 --- a/packages/coding-agent/src/tools/read-pdf.ts
 +++ b/packages/coding-agent/src/tools/read-pdf.ts
-@@ -6,7 +6,9 @@
+@@ -6,7 +6,9 @@ import { type PdfPageImage, renderPdfPage } from "@oh-my-pi/pi-natives";
  import { $which, Serial, Snowflake, untilAborted, WhichCachePolicy } from "@oh-my-pi/pi-utils";
  import type { ToolSession } from "../sdk";
  import { readImageHeaderDimensions } from "../utils/image-resize";
@@ -4127,7 +4180,7 @@ diff --git a/packages/coding-agent/src/tools/read-pdf.ts b/packages/coding-agent
  import type { BrowserHandle } from "./browser/registry";
  import type { ScreenshotResult } from "./browser/tab-protocol";
  import { ToolAbortError, ToolError } from "./tool-errors";
-@@ -126,6 +128,11 @@
+@@ -126,6 +128,11 @@ export async function renderPdfPageScreenshot(
  	}
  	const rasterizer = findPdfRasterizer();
  	if (rasterizer) return await rasterizePdfPage(rasterizer, absolutePdfPath, page, signal);
@@ -4139,7 +4192,7 @@ diff --git a/packages/coding-agent/src/tools/read-pdf.ts b/packages/coding-agent
  	if ((await chromiumAvailability()) === "unavailable") {
  		throw new ToolError(
  			`The built-in renderer could not render PDF page ${page} (${builtinFailure}), and no fallback is available: pdftoppm (poppler-utils), mutool (mupdf-tools) and Chromium are not installed, and ${NO_CHROME_FOR_TESTING_BUILD}. ` +
-@@ -226,8 +233,85 @@
+@@ -226,6 +233,83 @@ async function rasterizePdfPage(
  	};
  }
  
@@ -4223,131 +4276,95 @@ diff --git a/packages/coding-agent/src/tools/read-pdf.ts b/packages/coding-agent
  /**
   * Chromium's PDF viewer can stall for good when two tabs start it at once: its frame, or the plugin frame inside
   * it, stays blank, and no wait outlasts that. Renders take turns.
-  */
- const chromiumRenders = new Serial();
-diff --git a/packages/coding-agent/src/prompts/tools/browser.md b/packages/coding-agent/src/prompts/tools/browser.md
---- a/packages/coding-agent/src/prompts/tools/browser.md
-+++ b/packages/coding-agent/src/prompts/tools/browser.md
-@@ -76,7 +76,7 @@
+diff --git a/packages/coding-agent/src/web/browse.ts b/packages/coding-agent/src/web/browse.ts
+index 9f7c9a0..620c174 100644
+--- a/packages/coding-agent/src/web/browse.ts
++++ b/packages/coding-agent/src/web/browse.ts
+@@ -1,9 +1,10 @@
+ import type { ReaderResponse } from "@oh-my-pi/pi-natives";
+ import { errorMessage, sleepLong, untilAborted } from "@oh-my-pi/pi-utils";
+ import type { HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
++import { isAndroidPlatform } from "../tools/browser/camoufox/kind";
+ import { applyStealthPatches, applyViewport, isPuppeteerTimeout } from "../tools/browser/launch";
+ import { isNavigatedContextError, readyStateInPage } from "../tools/browser/navigation";
+-import { withScratchPage } from "../tools/browser/scratch-page";
++import { withScratchAndroidPage, withScratchPage } from "../tools/browser/scratch-page";
  
- ## Execution, Network & Diagnostics
- - `evaluate`: SHOULD pass a function (`() => …`) over a code string (template literals unescape `\n`/`\d` before page parse). A string is a page expression (no top-level `return`; pass a function or IIFE), or on `BrowserElement` a function expression receiving the element.
--- `tab.run`: isolated JS runtime with Puppeteer `page`/`browser` + Eval helpers (closures NOT captured; prints/screenshots surface in the outer cell). Function receives `{tab, page, browser, wait, assert}`, then `args` (plain data, functions, `RegExp`). Python: JS code string ONLY (`await tab.run(code, timeout=…)`).
-+- `tab.run`: isolated JS runtime with Puppeteer `page`/`browser` + Eval helpers (Camoufox: raw Playwright `page`/`browser` — breaking, see Browsers) (closures NOT captured; prints/screenshots surface in the outer cell). Function receives `{tab, page, browser, wait, assert}`, then `args` (plain data, functions, `RegExp`). Python: JS code string ONLY (`await tab.run(code, timeout=…)`).
- - `route`: declarative (no handler callback; persists until `unroute` or close). `requests()` lists metadata; `request(id)` adds bodies; credential headers read `[redacted]`.
- - `allowed_domains`: exact hosts or `*.example.com` (apex included); all other requests abort.
- - `console()` / `errors()`: pass `nextSeq` as `since` to read newer entries. Local/private/`file:`/`data:` pages capture from load; public sites start capture only after the tab's first call (call early for load logs).
-@@ -97,7 +97,9 @@
+ const DOCUMENT_SETTLE_MS = 2_000;
  
- ## Browsers
- - Default (no `app`): relay (if enabled) > `browser.cdpUrl` > Tern > cmux > omp's own (WebKit, else managed Chromium). Subagents skip relay, Tern, and cmux — pass `app: "relay"` or `"tern"` explicitly if needed.
--- `app`: `"relay"` (user's Chrome), `"tern"`, `"webkit"`, `"chromium"` (managed), `"own"` (omp's own; skips relay/CDP/Tern/cmux), `"auto"` (default order without relay), a CDP/relay URL (`http://127.0.0.1:9222`), or an executable path (uses omp profile unless `argv` passes `--user-data-dir`).
-+- `app`: `"relay"` (user's Chrome), `"tern"`, `"webkit"`, `"camoufox"`, `"chromium"` (managed), `"own"` (omp's own; skips relay/CDP/Tern/cmux), `"auto"` (default order without relay), a CDP/relay URL (`http://127.0.0.1:9222`), or an executable path (uses omp profile unless `argv` passes `--user-data-dir`).
-+- Android/Termux: Camoufox (stealth Firefox via Playwright) is the ONLY browser — every open uses it, any other explicit `app` and `target` throw, relay/CDP/Tern/cmux/WebKit settings are ignored, headed without `DISPLAY`/`WAYLAND_DISPLAY` throws, and a missing Camoufox is an install error. There is NO Chromium fallback; never suggest reopening with `app: "chromium"` there. Off Android, `"camoufox"` is explicit-only and needs an installed executable.
-+- Camoufox limits vs Chromium: `tab.run` sees raw Playwright `page`/`browser` (breaking: `page.locator`, `page.evaluate(fn, arg)`, no CDP/`page.setViewport`); `pdf`, `webmcp*`, `profile*`, `onDialog` unsupported (honest errors); `traceStart`/`traceStop` write a Playwright trace zip; `emulate` cannot change UA/timezone/locale/device/scale/mobile-touch after open (reopen instead), CPU/network throttling unsupported; observe/aria/id/ref install the page kit in the page's main world (visible to page script — AVOID on fingerprinting sites when plain selectors suffice).
- - `targets({app?})` lists adoptable pages/Tern blocks; pass a returned `target`, NEVER guess. `headed`: show/hide window per open (WebKit toggles live where viewer exists; elsewhere Chromium). `insecure`: per-tab TLS bypass.
- - WebKit: sees a visible focused window with no automation flag; `target` unsupported. Core ops are engine-native; `route`, `emulate` (`geolocation`/`locale`/`offline`), `vitals`, `reactEnable`, `init_scripts`, recording cursor overlay, and persistent `evaluate` changes inject into page world — AVOID on fingerprinting sites.
- - Relay (`app: "relay"`): no `target` opens a background tab (`url` navigates it); `target` borrows an existing tab by URL/title substring; reopening a name you or a parent opened keeps it. Multi-profile: `targets()` lists all running relays; pass a relay URL in `app` to pin one.
-@@ -108,7 +110,7 @@
- - Tern & WebKit limits vs Chromium:
-   - WebKit omits response bodies (`request(id)` has no `body`, `response.text()` throws — read via `evaluate`); Tern logs `fetch`/XHR + nav responses only.
-   - `route` supports `fetch`/`xhr` only; `page` in `tab.run` has no `page.on` listeners (use `tab.requests()`/`tab.waitForResponse`).
--  - Unsupported APIs (`webmcp*`, `trace*`/`profile*`, WebKit `pdf`, some `emulate` options, CSS-transformed frames) or site quirks (DRM/speech) → reopen with `app: "chromium"`.
-+  - Unsupported APIs (`webmcp*`, `trace*`/`profile*`, WebKit `pdf`, some `emulate` options, CSS-transformed frames) or site quirks (DRM/speech) → reopen with `app: "chromium"` (never on Android, where Camoufox is the only browser).
- 
- ## Lifetime
- - `close()` closes omp-opened pages and releases borrowed/adopted tabs without closing them; `close({all: true})` releases only your tabs.
-diff --git a/packages/coding-agent/scripts/compile-binary.ts b/packages/coding-agent/scripts/compile-binary.ts
---- a/packages/coding-agent/scripts/compile-binary.ts
-+++ b/packages/coding-agent/scripts/compile-binary.ts
-@@ -40,6 +40,18 @@
- 	readonly minifyWhitespace?: boolean;
- 	/** Disable Bun's built-in Darwin signing before the caller re-signs. */
- 	readonly skipBuiltinCodesign?: boolean;
-+	/**
-+	 * Extra Bun build plugins, run after upstream's own (omp-termux patch
-+	 * 0014: the playwright-core Android transform). Caller plugins see the
-+	 * same module graph; they cannot remove upstream's.
-+	 */
-+	readonly plugins?: Bun.BunPlugin[];
-+	/**
-+	 * Extra external packages, appended to
-+	 * {@link COMPILED_EXTERNAL_DEPENDENCIES} (never replacing the native
-+	 * externals).
-+	 */
-+	readonly external?: string[];
+@@ -108,6 +109,64 @@ async function readProviderDocument(page: Page, signal: AbortSignal): Promise<Pi
+ 	return settledDocument(page, signal);
  }
  
- /** omp's Windows executable identity, stamped over Bun's. */
-@@ -67,7 +79,7 @@
- 		const output = await Bun.build({
- 			entrypoints: [options.entrypoint],
- 			root: options.repoRoot,
--			external: [...COMPILED_EXTERNAL_DEPENDENCIES],
-+			external: [...COMPILED_EXTERNAL_DEPENDENCIES, ...(options.external ?? [])],
- 			files: {
- 				...(options.native ? await embeddedAddonFiles(options.native) : {}),
- 				...(await embeddedRelayExtensionFiles()),
-@@ -92,7 +104,11 @@
- 				whitespace: options.minifyWhitespace ?? false,
- 				keepNames: true,
- 			},
--			plugins: [createJsonParsePlugin(), await createLegacyPiVirtualModulePlugin()],
-+			plugins: [
-+				createJsonParsePlugin(),
-+				await createLegacyPiVirtualModulePlugin(),
-+				...(options.plugins ?? []),
-+			],
- 			compile: {
- 				// Bun's process-wide fetch User-Agent default. Any explicit
- 				// provider fingerprint (Anthropic/Codex OAuth) still wins.
-diff --git a/package.json b/package.json
---- a/package.json
-+++ b/package.json
-@@ -47,6 +47,7 @@
- 			"onnxruntime-node": "1.21.0",
- 			"oxfmt": "^0.80.0",
- 			"oxlint": "^1.95.0",
-+			"playwright-core": "1.62.1",
- 			"prettier": "^3.10.1",
- 			"puppeteer-core": "25.18.1",
- 			"react": "19.3.1",
-diff --git a/packages/coding-agent/package.json b/packages/coding-agent/package.json
---- a/packages/coding-agent/package.json
-+++ b/packages/coding-agent/package.json
-@@ -607,6 +607,7 @@
- 		"@opentelemetry/sdk-metrics": "catalog:",
- 		"@opentelemetry/sdk-trace": "catalog:",
- 		"axe-core": "4.14.1",
-+		"playwright-core": "catalog:",
- 		"puppeteer-core": "catalog:",
- 		"yaml": "catalog:"
- 	},
-diff --git a/bun.lock b/bun.lock
---- a/bun.lock
-+++ b/bun.lock
-@@ -108,6 +108,7 @@
-         "@opentelemetry/sdk-metrics": "catalog:",
-         "@opentelemetry/sdk-trace": "catalog:",
-         "axe-core": "4.14.1",
-+        "playwright-core": "catalog:",
-         "puppeteer-core": "catalog:",
-         "yaml": "catalog:",
-       },
-@@ -335,6 +336,7 @@
-     "onnxruntime-node": "1.21.0",
-     "oxfmt": "^0.80.0",
-     "oxlint": "^1.95.0",
-+    "playwright-core": "1.62.1",
-     "prettier": "^3.10.1",
-     "puppeteer-core": "25.18.1",
-     "react": "19.3.1",
-@@ -941,6 +943,8 @@
- 
-     "platform": ["platform@1.3.6", "", {}, "sha512-fnWVljUchTro6RiCFvCXBbNhJc2NijN7oIQxbwsyL0buWJPG85v81ehlHI9fXrJsMNgTofEoWIQeClKpgxFLrg=="],
- 
-+    "playwright-core": ["playwright-core@1.62.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-wPYSwEBJY9GHraISXqyqtx0na0LpO3XEX7jNDhntbex7tzUS7kLnZsOlFruFJB4Hi/rhDMjXGqHewDZ68nYZVw=="],
++/**
++ * The Android leg of {@link browse}: the same hooks and result on a
++ * Camoufox scratch page (the only browser there). `afterNavigation` is
++ * typed for a Puppeteer page; it receives the raw Playwright page, whose
++ * `$`/`waitForSelector`/`waitForNavigation` surface covers the current
++ * hook (Mojeek's captcha solver) — a hook reaching for Puppeteer-only API
++ * fails legibly instead of being silently skipped.
++ */
++async function browseCamoufox(
++	url: string,
++	deadline: AbortSignal,
++	timeoutMs: number,
++	hooks?: BrowseHooks,
++): Promise<LoadedHtmlPage> {
++	return await withScratchAndroidPage(deadline, async page => {
++		const navigate = (target: string) =>
++			untilAborted(deadline, () => page.goto(target, { waitUntil: "domcontentloaded", timeout: timeoutMs }));
++		const settled = async (): Promise<Pick<LoadedHtmlPage, "html" | "url">> => {
++			const settleDeadline = AbortSignal.any([deadline, AbortSignal.timeout(DOCUMENT_SETTLE_MS)]);
++			await untilAborted(settleDeadline, () =>
++				page.waitForLoadState("networkidle", { timeout: 750 }).catch(() => undefined),
++			).catch(() => undefined);
++			for (;;) {
++				const currentUrl = page.url();
++				const state = await untilAborted(settleDeadline, () =>
++					page.evaluate(() => document.readyState),
++				).catch(() => "loading");
++				if (state !== "loading") {
++					const html = await untilAborted(settleDeadline, () => page.content()).catch(() => "");
++					if (html.length && currentUrl === page.url()) return { html, url: currentUrl };
++				}
++				await sleepLong(50, settleDeadline);
++			}
++		};
++		if (!hooks) {
++			const response = await navigate(url);
++			return { ...(await settled()), status: response?.status() ?? 200 };
++		}
++		if (hooks.homeUrl) await navigate(hooks.homeUrl);
++		const attempts = Math.max(1, hooks.attempts ?? 1);
++		const { ready, afterNavigation } = hooks;
++		for (let attempt = 0; ; attempt++) {
++			if (attempt > 0 && hooks.retryDelayMs) await sleepLong(hooks.retryDelayMs, deadline);
++			const response = await navigate(url);
++			if (afterNavigation) {
++				await untilAborted(deadline, () => afterNavigation(page as unknown as Page, deadline));
++			}
++			if (ready) {
++				await untilAborted(deadline, () =>
++					page.waitForSelector(ready.selector, { timeout: ready.timeoutMs }).catch(() => null),
++				);
++			}
++			const loaded = { ...(await settled()), status: response?.status() ?? 200 };
++			if (!hooks.shouldFallback?.(loaded) || attempt + 1 >= attempts) return loaded;
++		}
++	});
++}
 +
-     "prettier": ["prettier@3.10.1", "", { "bin": { "prettier": "bin/prettier.cjs" } }, "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg=="],
- 
-     "progress": ["progress@2.0.3", "", {}, "sha512-7PiHtLll5LdnKIMw100I+8xJXR5gW2QwWYkT6iJva0bXitZKa/XMrSbdmg3r2Xnaidz9Qumd0VPaMrZlF9V9sA=="],
+ /** Navigate a fresh headless page and return its rendered DOM as UTF-8 bytes. */
+ export async function browse(
+ 	url: string,
+@@ -117,7 +176,9 @@ export async function browse(
+ ): Promise<ReaderResponse> {
+ 	try {
+ 		const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+-		const page = await withScratchPage(deadline, async (activePage, handle) => {
++		const page = isAndroidPlatform()
++			? await browseCamoufox(url, deadline, timeoutMs, hooks)
++			: await withScratchPage(deadline, async (activePage, handle) => {
+ 			// Setup calls use the same CDP session as navigation and can also stall (#8865).
+ 			await untilAborted(deadline, () => applyViewport(activePage));
+ 			await untilAborted(deadline, () => applyStealthPatches(handle.browser, activePage, handle.stealth));
